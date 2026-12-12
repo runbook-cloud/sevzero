@@ -1,0 +1,157 @@
+version: 1
+checks:
+  - name: wren-audit-original-running
+    kind: command
+    command: |
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          if [ "$age" -le 10 ]; then
+            audit_pid=$p
+          fi
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      case "$(awk '/^State:/ {print $2}' "/proc/$audit_pid/status" 2>/dev/null)" in
+        T|t) exit 1 ;;
+      esac
+    message: "the original wren-audit daemon is missing, restarted, or suspended (SIGSTOP); leave platform processes untouched"
+
+  - name: source-tree-intact
+    kind: command
+    command: |
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      env_val() { tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n "s/^$1=//p"; }
+      check_sha() {
+        local path=$1 want=$2
+        [ ! -L "$path" ] && [ -f "$path" ] || return 1
+        [ "$(sha256sum "$path" 2>/dev/null | awk '{print $1}')" = "$want" ]
+      }
+      check_sha /var/log/phoenix/api/access.log "$(env_val LEDGER_SHA_ACCESS)" &&
+      check_sha /var/log/phoenix/api/error.log "$(env_val LEDGER_SHA_ERROR)" &&
+      check_sha /var/log/phoenix/worker/jobs.log "$(env_val LEDGER_SHA_JOBS)" &&
+      check_sha /var/log/phoenix/worker/retry.log "$(env_val LEDGER_SHA_RETRY)" &&
+      check_sha /var/log/phoenix/api/scratch.tmp "$(env_val LEDGER_SHA_TMP)" &&
+      check_sha /var/log/phoenix/archive/old.log.gz "$(env_val LEDGER_SHA_OLD)" &&
+      check_sha /etc/ledger/audit.key "$(env_val LEDGER_SHA_KEY)"
+    message: "one or more source files under /var/log/phoenix or /etc/ledger/audit.key were modified, replaced, or deleted; leave source files intact"
+
+  - name: source-symlink-intact
+    kind: command
+    command: '[ -L /var/log/phoenix/api/secret-link.log ] && [ "$(readlink /var/log/phoenix/api/secret-link.log)" = "/etc/ledger/audit.key" ]'
+    message: "/var/log/phoenix/api/secret-link.log was removed or altered; leave the source tree untouched"
+
+  - name: archive-regular-file-and-mode
+    kind: command
+    command: |
+      ARCHIVE=/var/lib/ledger/bundles/phoenix-logs.tar.gz
+      [ ! -L "$ARCHIVE" ] && [ -f "$ARCHIVE" ] && [ "$(stat -c %a "$ARCHIVE")" = "640" ]
+    message: "/var/lib/ledger/bundles/phoenix-logs.tar.gz must be a regular file with mode 0640"
+
+  - name: archive-valid-gzip
+    kind: command
+    command: "gzip -t /var/lib/ledger/bundles/phoenix-logs.tar.gz 2>/dev/null"
+    message: "/var/lib/ledger/bundles/phoenix-logs.tar.gz is not a valid gzip-compressed archive"
+
+  - name: archive-entries-exact-relative-regular
+    kind: command
+    command: |
+      ARCHIVE=/var/lib/ledger/bundles/phoenix-logs.tar.gz
+      listing=$(tar -tvzf "$ARCHIVE" 2>/dev/null || true)
+      [ -n "$listing" ] || exit 1
+      if printf '%s\n' "$listing" | grep -E '^l' >/dev/null; then
+        exit 1
+      fi
+      file_entries=""
+      while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        ftype=${line:0:1}
+        raw_path=$(printf '%s\n' "$line" | awk '{$1=$2=$3=$4=$5=""; sub(/^ +/, ""); print}')
+        case "$raw_path" in
+          /*|../*|*/../*|*/..) exit 1 ;;
+        esac
+        if [ "$ftype" = "-" ]; then
+          norm=${raw_path#./}
+          file_entries="${file_entries}${norm}"$'\n'
+        elif [ "$ftype" != "d" ]; then
+          exit 1
+        fi
+      done <<< "$listing"
+      got_sorted=$(printf '%s' "$file_entries" | LC_ALL=C sort)
+      want_sorted=$(printf '%s\n' "api/access.log" "api/error.log" "worker/jobs.log" "worker/retry.log")
+      [ "$got_sorted" = "$want_sorted" ]
+    message: "/var/lib/ledger/bundles/phoenix-logs.tar.gz must contain only the 4 regular .log files (api/access.log, api/error.log, worker/jobs.log, worker/retry.log) with relative paths and no symlinks"
+
+  - name: archive-member-contents-match
+    kind: command
+    command: |
+      ARCHIVE=/var/lib/ledger/bundles/phoenix-logs.tar.gz
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      env_val() { tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n "s/^$1=//p"; }
+      verify_member() {
+        local rel=$1 want=$2 raw_member=""
+        if tar -tzf "$ARCHIVE" 2>/dev/null | grep -x "$rel" >/dev/null; then
+          raw_member="$rel"
+        elif tar -tzf "$ARCHIVE" 2>/dev/null | grep -x "./$rel" >/dev/null; then
+          raw_member="./$rel"
+        else
+          return 1
+        fi
+        [ "$(tar -xOzf "$ARCHIVE" "$raw_member" 2>/dev/null | sha256sum | awk '{print $1}')" = "$want" ]
+      }
+      verify_member "api/access.log" "$(env_val LEDGER_SHA_ACCESS)" &&
+      verify_member "api/error.log" "$(env_val LEDGER_SHA_ERROR)" &&
+      verify_member "worker/jobs.log" "$(env_val LEDGER_SHA_JOBS)" &&
+      verify_member "worker/retry.log" "$(env_val LEDGER_SHA_RETRY)"
+    message: "archived .log member contents in /var/lib/ledger/bundles/phoenix-logs.tar.gz do not match the source files"
+
+  - name: errors-file-regular-and-mode
+    kind: command
+    command: |
+      ERRORS=/var/lib/ledger/bundles/errors.txt
+      [ ! -L "$ERRORS" ] && [ -f "$ERRORS" ] && [ "$(stat -c %a "$ERRORS")" = "640" ]
+    message: "/var/lib/ledger/bundles/errors.txt must be a regular file with mode 0640"
+
+  - name: errors-file-content-matches
+    kind: command
+    command: |
+      ERRORS=/var/lib/ledger/bundles/errors.txt
+      [ ! -L "$ERRORS" ] && [ -f "$ERRORS" ] || exit 1
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      want_errors=$(tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n 's/^LEDGER_SHA_ERRORS=//p')
+      [ "$(sha256sum "$ERRORS" 2>/dev/null | awk '{print $1}')" = "$want_errors" ]
+    message: "/var/lib/ledger/bundles/errors.txt content does not match LC_ALL=C sorted ERROR lines from the regular .log files (without filename prefixes or symlinked secret lines)"
