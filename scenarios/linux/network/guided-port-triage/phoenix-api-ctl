@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Service control helper for phoenix-api in the non-systemd container.
+set -euo pipefail
+
+CONF=/etc/phoenix-api/api.conf
+PID_FILE=/var/lib/ledger/phoenix-api.pid
+LAUNCHER=/usr/local/lib/phoenix-api/phoenix-api
+
+stop_svc() {
+  if [ -f "$PID_FILE" ]; then
+    pid=$(tr -d '[:space:]' < "$PID_FILE" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+  fi
+  pkill -f 'socat TCP4-LISTEN:.*SYSTEM:/usr/local/lib/phoenix-api/handle' 2>/dev/null || true
+  for _ in $(seq 1 10); do
+    if ! pgrep -f 'socat TCP4-LISTEN:.*SYSTEM:/usr/local/lib/phoenix-api/handle' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.2
+  done
+}
+
+start_svc() {
+  bind_host=$(awk -F= '/^bind_host[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$CONF")
+  bind_port=$(awk -F= '/^bind_port[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$CONF")
+  if [ -z "$bind_host" ] || [ -z "$bind_port" ]; then
+    echo "phoenix-api-ctl: bind_host or bind_port missing in $CONF" >&2
+    exit 1
+  fi
+  setsid nohup "$LAUNCHER" </dev/null >/dev/null 2>&1 &
+  for _ in $(seq 1 25); do
+    if ss -tln 2>/dev/null | grep "${bind_host}:${bind_port}" >/dev/null; then
+      echo "phoenix-api listening on ${bind_host}:${bind_port}"
+      return 0
+    fi
+    sleep 0.2
+  done
+  echo "phoenix-api-ctl: failed to bind ${bind_host}:${bind_port}" >&2
+  exit 1
+}
+
+case "${1:-}" in
+  start)
+    start_svc
+    ;;
+  stop)
+    stop_svc
+    ;;
+  restart)
+    stop_svc
+    start_svc
+    ;;
+  status)
+    ss -tlnp 2>/dev/null | grep 'socat' || echo "phoenix-api is not listening"
+    ;;
+  *)
+    echo "usage: phoenix-api-ctl {start|stop|restart|status}" >&2
+    exit 2
+    ;;
+esac

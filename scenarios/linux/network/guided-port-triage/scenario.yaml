@@ -1,0 +1,41 @@
+spec_version: 1
+id: linux/network/guided-port-triage
+title: Guided listening port and config triage
+description: |
+  The `phoenix-api` service on this Ledger host is expected to serve its health
+  endpoint on `http://127.0.0.1:18080/healthz`, but requests to port `18080`
+  are refused because `phoenix-api` is configured with the wrong bind port.
+
+  Follow the three guided steps to inspect the listening loopback sockets with
+  `ss`, fix `bind_port` in `/etc/phoenix-api/api.conf` and restart
+  `phoenix-api`, and verify an HTTP `200` response on `127.0.0.1:18080`. Run
+  `sev check` after each step to verify your progress and unlock the next
+  instruction.
+track: linux
+topic: network
+level: beginner
+time_limit: 15m
+type: guided
+steps:
+  - title: Inspect listening sockets with ss
+    prompt: |
+      Run `ss -tlnp` to inspect the listening TCP sockets on loopback and find
+      which port `phoenix-api` (`socat`) is currently bound to. Write that port
+      number to `/home/sev/current.port`.
+  - title: Fix bind_port in config and restart phoenix-api
+    prompt: |
+      Edit `/etc/phoenix-api/api.conf` so `bind_port=18080` while keeping
+      `bind_host=127.0.0.1`, then restart the service with
+      `phoenix-api-ctl restart`. Confirm with `ss -tlnp` that `127.0.0.1:18080`
+      is listening and the old port is closed.
+  - title: Verify HTTP 200 on localhost port 18080
+    prompt: |
+      Query `http://127.0.0.1:18080/healthz` with `curl -fsS` to confirm it
+      returns HTTP `200`, and save the response body to `/home/sev/healthz.out`.
+hints:
+  - 'Run `ss -tlnp` to see `socat` listening on `127.0.0.1:18081`, then run `echo 18081 > /home/sev/current.port`.'
+  - 'Change `bind_port=18081` to `bind_port=18080` in `/etc/phoenix-api/api.conf` and run `phoenix-api-ctl restart`.'
+  - 'Run `curl -fsS http://127.0.0.1:18080/healthz | tee /home/sev/healthz.out` to verify the HTTP 200 response and record the output.'
+exams:
+  - lfcs/networking
+privileges: []
