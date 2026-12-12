@@ -1,0 +1,46 @@
+spec_version: 1
+id: k8s/security/cis-kubebench-remediation
+title: Remediate CIS benchmark findings with kube-bench
+description: |
+  A CIS Kubernetes Benchmark (cis-1.10) audit run by wren-cis-auditor in
+  namespace wren flagged six automated control-plane and node hardening
+  failures on this cluster:
+
+  - 1.1.1: /etc/kubernetes/manifests/kube-apiserver.yaml permissions must be
+    600 or more restrictive.
+  - 1.1.13: /etc/kubernetes/admin.conf permissions must be 600 or more
+    restrictive.
+  - 1.2.15: kube-apiserver must run with --profiling=false.
+  - 1.3.2: kube-controller-manager must run with --profiling=false.
+  - 1.4.1: kube-scheduler must run with --profiling=false.
+  - 4.1.9: /var/lib/kubelet/config.yaml permissions must be 600 or more
+    restrictive.
+
+  You can run the benchmark at any time through the pre-installed auditor:
+
+    kubectl -n wren exec deploy/wren-cis-auditor -- kube-bench run \
+      --benchmark cis-1.10 --targets master,node \
+      --check 1.1.1,1.1.13,1.2.15,1.3.2,1.4.1,4.1.9
+
+  The node is a container on your machine: docker exec -it <node name> bash
+  gets you on it (the node's name is what kubectl get nodes shows).
+  kubectl debug node/<node name> is the way that needs no host access.
+
+  Remediate all six findings on the control-plane node while keeping
+  kube-apiserver, kube-controller-manager, and kube-scheduler healthy and
+  retaining Node,RBAC authorization and NodeRestriction admission. Leave
+  phoenix-api and ledger-config in ledger, and wren-cis-auditor in wren,
+  untouched.
+track: k8s
+topic: security
+level: intermediate
+time_limit: 20m
+type: fix
+hints:
+  - "Run kubectl -n wren exec deploy/wren-cis-auditor -- kube-bench run --benchmark cis-1.10 --targets master,node --check 1.1.1,1.1.13,1.2.15,1.3.2,1.4.1,4.1.9 to inspect the six FAIL entries and their remediation guidance."
+  - "On the control-plane node, check permissions with stat -c '%a %n' /etc/kubernetes/manifests/kube-apiserver.yaml /etc/kubernetes/admin.conf /var/lib/kubelet/config.yaml (currently 644) and inspect --profiling in /etc/kubernetes/manifests/{kube-apiserver,kube-controller-manager,kube-scheduler}.yaml."
+  - "Set --profiling=false in all three control-plane manifests, run chmod 600 on kube-apiserver.yaml, admin.conf, and /var/lib/kubelet/config.yaml, wait for the kube-system pods to become Ready, and re-run kube-bench to confirm all six checks PASS."
+exams:
+  - cks/cluster-setup
+  - cks/cluster-hardening
+  - cks/system-hardening
