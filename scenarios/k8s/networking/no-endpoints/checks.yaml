@@ -7,6 +7,34 @@ checks:
     equals: "phoenix-api"
     message: "the phoenix-api pod labels were changed; fix the Service instead"
 
+  - name: deploy-api-generation
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; fix the Service instead"
+
+  - name: deploy-web-generation
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; fix Service phoenix-api instead"
+
+  - name: deploy-web-image
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "spec.template.spec.containers[0].image"
+    equals: "quay.io/curl/curl:8.22.0"
+    message: "Deployment phoenix-web container image was changed"
+
+  - name: deploy-web-command
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "spec.template.spec.containers[0].command[2]"
+    contains: "http://phoenix-api.ledger.svc.cluster.local:8080/hostname"
+    message: "Deployment phoenix-web probe command was altered"
+
   - name: service-type
     kind: json_path
     command: "kubectl -n ledger get svc phoenix-api -o json"
@@ -17,10 +45,9 @@ checks:
   - name: service-selector
     kind: json_path
     command: "kubectl -n ledger get svc phoenix-api -o json"
-    path: "spec.selector"
-    not_empty: true
-    not_equals: "{}"
-    message: "Service phoenix-api must select pods"
+    path: "spec.selector.app"
+    equals: "phoenix-api"
+    message: "Service phoenix-api must select app=phoenix-api pods"
 
   - name: service-ready-endpoints
     kind: command
