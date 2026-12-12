@@ -1,0 +1,46 @@
+version: 1
+checks:
+  - name: env-file-no-cr
+    kind: file
+    file_path: /etc/ledger/worker.env
+    not_contains: "\r"
+    message: "/etc/ledger/worker.env is missing or still contains carriage returns"
+
+  - name: env-file-queue-host
+    kind: file
+    file_path: /etc/ledger/worker.env
+    regex: "(?m)^QUEUE_HOST=localhost$"
+    message: "QUEUE_HOST must stay localhost in /etc/ledger/worker.env"
+
+  - name: env-file-queue-port
+    kind: file
+    file_path: /etc/ledger/worker.env
+    regex: "(?m)^QUEUE_PORT=5672$"
+    message: "QUEUE_PORT=5672 in /etc/ledger/worker.env was changed or lost"
+
+  - name: env-file-workers
+    kind: file
+    file_path: /etc/ledger/worker.env
+    regex: "(?m)^WORKERS=4$"
+    message: "WORKERS=4 in /etc/ledger/worker.env was changed or lost"
+
+  - name: worker-script-intact
+    kind: file
+    file_path: /usr/local/lib/ledger/phoenix-worker
+    contains: "worker.env"
+    message: "the application was modified; fix the settings file instead"
+
+  - name: worker-status-fresh
+    kind: command
+    command: |
+      for _ in $(seq 1 5); do
+        if [ -f /var/lib/ledger/status/worker.status ]; then
+          stamp=$(cut -d' ' -f2 /var/lib/ledger/status/worker.status)
+          if [ $(( $(date +%s) - stamp )) -le 10 ]; then
+            exit 0
+          fi
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "the worker still cannot resolve its queue host (see /var/log/ledger/worker.log)"

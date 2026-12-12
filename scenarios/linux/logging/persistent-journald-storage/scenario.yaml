@@ -1,0 +1,38 @@
+spec_version: 1
+id: linux/logging/persistent-journald-storage
+title: Configure persistent systemd-journald storage with a 200M disk cap
+description: |
+  Ledger's `phoenix-logger` host currently runs `systemd-journald` in volatile
+  mode (`/run/log/journal`), so system and service logs are lost across
+  reboots.
+
+  Configure persistent on-disk journald logging with a bounded disk cap:
+
+  1. Configure `systemd-journald` (in `/etc/systemd/journald.conf` or a drop-in
+     under `/etc/systemd/journald.conf.d/*.conf`) with `Storage=persistent` and
+     `SystemMaxUse=200M` under `[Journal]`.
+  2. Create `/var/log/journal` with the proper permissions and restart
+     `systemd-journald.service` (or flush volatile journals) so active journal
+     files are written under `/var/log/journal/<machine-id>/`.
+  3. Confirm `systemd-journald.service` is `active`, persistent journal files
+     exist on disk, and new log entries persist across a `systemd-journald`
+     restart.
+  4. Leave `/var/lib/ledger/node.meta` intact.
+track: linux
+topic: logging
+level: beginner
+time_limit: 15m
+type: task
+runtime: vm
+vm:
+  cpus: 2
+  memory: 2GiB
+  disk: 10GiB
+privileges:
+  - root
+hints:
+  - "Check the active journald configuration with `systemd-analyze cat-config systemd/journald.conf` and current disk usage with `journalctl --disk-usage`."
+  - "Create `/etc/systemd/journald.conf.d/99-ledger-persistent.conf` with `[Journal]`, `Storage=persistent`, and `SystemMaxUse=200M`."
+  - "Run `mkdir -p /var/log/journal && systemd-tmpfiles --create --prefix /var/log/journal && systemctl restart systemd-journald` and verify files under `/var/log/journal/$(cat /etc/machine-id)/`."
+exams:
+  - lfcs/operations-deployment

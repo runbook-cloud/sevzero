@@ -1,0 +1,47 @@
+spec_version: 1
+id: k8s/workloads/guided-pod-debug
+title: Guided CrashLoopBackOff pod debug
+description: |
+  In namespace `ledger`, the `phoenix-worker` Deployment is stuck in
+  `CrashLoopBackOff` and `phoenix-gateway` cannot reach
+  `http://phoenix-worker.ledger.svc.cluster.local:8080/hostname`.
+
+  Follow the three guided steps to inspect the crashing pod's logs, fix the bad
+  `WORKER_PORT` environment variable in the `phoenix-worker` Deployment in
+  place, and verify that the Ready pod serves live traffic to `phoenix-gateway`.
+  Run `sev check` after each step to verify your progress and unlock the next
+  instruction.
+track: k8s
+topic: workloads
+level: beginner
+time_limit: 15m
+type: guided
+steps:
+  - title: Inspect CrashLoopBackOff logs on phoenix-worker
+    prompt: |
+      Inspect the crashing `phoenix-worker` pod in namespace `ledger` using
+      `kubectl -n ledger get pods` and `kubectl -n ledger logs
+      deploy/phoenix-worker` (or `--previous`). Identify the invalid
+      `WORKER_PORT` value causing the container to exit, and record it in a
+      ConfigMap named `debug-notes`
+      (`kubectl -n ledger create configmap debug-notes --from-literal=bad_port=<value>`).
+  - title: Fix WORKER_PORT in the phoenix-worker Deployment
+    prompt: |
+      Update the existing `phoenix-worker` Deployment in namespace `ledger` in
+      place (for example with `kubectl -n ledger set env deploy/phoenix-worker
+      WORKER_PORT=8080` or `kubectl -n ledger edit deploy/phoenix-worker`) so
+      `WORKER_PORT` is `8080`. Do not delete and recreate the Deployment, and
+      keep its image and args intact. Wait until the new pod is `1/1 Ready`.
+  - title: Verify Ready pod serving live traffic
+    prompt: |
+      Confirm `kubectl -n ledger get endpoints phoenix-worker` shows the Ready
+      pod IP and `kubectl -n ledger logs deploy/phoenix-gateway --tail=10` logs
+      `ok: phoenix-worker answered`. Leave the `phoenix-worker` Service and
+      `phoenix-gateway` Deployment untouched.
+hints:
+  - 'Run `kubectl -n ledger logs deploy/phoenix-worker` to see the invalid `--http-port` value (`not-a-port`), then run `kubectl -n ledger create configmap debug-notes --from-literal=bad_port=not-a-port`.'
+  - 'Fix the environment variable in place with `kubectl -n ledger set env deploy/phoenix-worker WORKER_PORT=8080` and wait with `kubectl -n ledger rollout status deploy/phoenix-worker`.'
+  - 'Check `kubectl -n ledger get endpoints phoenix-worker` and `kubectl -n ledger logs deploy/phoenix-gateway --tail=5` to confirm `ok: phoenix-worker answered`.'
+exams:
+  - ckad/application-observability-and-maintenance
+  - cka/troubleshooting

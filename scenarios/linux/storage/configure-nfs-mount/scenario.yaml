@@ -1,0 +1,40 @@
+spec_version: 1
+id: linux/storage/configure-nfs-mount
+title: Export a local NFSv4 share and configure a persistent fstab mount
+description: |
+  Ledger's `phoenix-archive` workload requires a shared NFSv4 directory
+  exported from `/srv/ledger-export` on `127.0.0.1` and persistently mounted at
+  `/mnt/ledger-export`. The `nfs-kernel-server` and `nfs-common` packages are
+  installed, but no export or mount has been configured yet.
+
+  Configure the NFSv4 server export and persistent client mount:
+
+  1. Export `/srv/ledger-export` to `127.0.0.1` with read-write access
+     (`rw,sync,no_subtree_check`) in `/etc/exports` (or `/etc/exports.d/*.exports`),
+     apply the export table with `exportfs -ra`, and ensure `nfs-server.service`
+     is `active` and `enabled`.
+  2. Mount `127.0.0.1:/srv/ledger-export` at `/mnt/ledger-export` using NFSv4
+     with read-write access.
+  3. Persist the NFSv4 mount in `/etc/fstab` so `/mnt/ledger-export` mounts
+     cleanly across reboots.
+  4. Leave `/srv/ledger-export/ledger-export.meta` and the root mount (`/`)
+     intact.
+track: linux
+topic: storage
+level: intermediate
+time_limit: 15m
+type: task
+runtime: vm
+vm:
+  cpus: 2
+  memory: 2GiB
+  disk: 10GiB
+privileges:
+  - root
+  - network
+hints:
+  - "Check existing exports and service state with `exportfs -v` and `systemctl status nfs-server`."
+  - "Add `/srv/ledger-export 127.0.0.1(rw,sync,no_subtree_check)` to `/etc/exports`, then run `systemctl enable --now nfs-server && exportfs -ra`."
+  - "Add `127.0.0.1:/srv/ledger-export /mnt/ledger-export nfs4 defaults,_netdev 0 0` to `/etc/fstab`, run `mount -a`, and verify with `findmnt /mnt/ledger-export`."
+exams:
+  - lfcs/storage

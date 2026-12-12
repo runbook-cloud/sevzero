@@ -1,0 +1,49 @@
+spec_version: 1
+id: k8s/rbac/guided-rbac-audit
+title: Guided least-privilege RBAC audit
+description: |
+  In namespace `ledger`, the `wren-reader` Deployment runs under the
+  `wren-reader` ServiceAccount and polls the Kubernetes API to read ConfigMap
+  `ledger-config`. Every request currently fails with `403 Forbidden` because
+  `wren-reader` has no RBAC permissions yet.
+
+  Follow the three guided steps to reproduce the `403 Forbidden` denial with
+  `kubectl auth can-i`, create a least-privilege Role and RoleBinding for
+  `wren-reader` (allowing only `get` and `list` on `configmaps` in `ledger`,
+  with no access to `secrets`, no write verbs, and no `cluster-admin`), and
+  verify that the `wren-reader` pod succeeds. Run `sev check` after each step
+  to verify your progress and unlock the next instruction.
+track: k8s
+topic: rbac
+level: beginner
+time_limit: 15m
+type: guided
+steps:
+  - title: Reproduce 403 Forbidden with kubectl auth can-i
+    prompt: |
+      Inspect `kubectl -n ledger logs deploy/wren-reader --tail=5` to see the
+      `403 Forbidden` error, and confirm the denial with
+      `kubectl auth can-i get configmaps -n ledger --as=system:serviceaccount:ledger:wren-reader`.
+      Record the denied verb and resource in ConfigMap `rbac-audit-notes`
+      (`kubectl -n ledger create configmap rbac-audit-notes --from-literal=denied_action=get-configmaps`).
+  - title: Create least-privilege Role and RoleBinding for wren-reader
+    prompt: |
+      In namespace `ledger`, create a Role named `wren-reader-role` granting
+      only `get` and `list` on `configmaps` (core API group `""`), and a
+      RoleBinding named `wren-reader-binding` binding `Role/wren-reader-role`
+      to ServiceAccount `wren-reader` in namespace `ledger`. Do not grant
+      write verbs, `secrets` access, wildcards, or `cluster-admin`.
+  - title: Verify wren-reader pod succeeds without cluster-admin
+    prompt: |
+      Confirm `kubectl auth can-i get configmaps -n ledger --as=system:serviceaccount:ledger:wren-reader`
+      returns `yes`, `kubectl auth can-i get secrets -n ledger --as=system:serviceaccount:ledger:wren-reader`
+      returns `no`, and `kubectl -n ledger logs deploy/wren-reader --tail=5`
+      logs `200 OK: read configmap ledger-config`. Leave `wren-reader`
+      Deployment, `ledger-config`, and `ledger-secrets` untouched.
+hints:
+  - 'Run `kubectl auth can-i get configmaps -n ledger --as=system:serviceaccount:ledger:wren-reader` (returns `no`), then run `kubectl -n ledger create configmap rbac-audit-notes --from-literal=denied_action=get-configmaps`.'
+  - 'Create the least-privilege Role and RoleBinding: `kubectl -n ledger create role wren-reader-role --verb=get,list --resource=configmaps` and `kubectl -n ledger create rolebinding wren-reader-binding --role=wren-reader-role --serviceaccount=ledger:wren-reader`.'
+  - 'Check `kubectl -n ledger logs deploy/wren-reader --tail=5` until it prints `200 OK: read configmap ledger-config`.'
+exams:
+  - cks/cluster-setup
+  - cka/cluster-architecture-installation-and-configuration

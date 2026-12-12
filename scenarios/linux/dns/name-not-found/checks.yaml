@@ -1,0 +1,46 @@
+version: 1
+checks:
+  - name: ledger-db-resolves
+    kind: command
+    command: "getent hosts ledger-db | awk '{print $1; exit}'"
+    equals: "127.0.0.1"
+    message: "ledger-db does not resolve to 127.0.0.1"
+
+  - name: nsswitch-files
+    kind: command
+    command: "grep -E '^hosts:' /etc/nsswitch.conf | head -n1"
+    regex: "\\bfiles\\b"
+    message: "name resolution does not consult /etc/hosts"
+
+  - name: nsswitch-dns
+    kind: command
+    command: "grep -E '^hosts:' /etc/nsswitch.conf | head -n1"
+    regex: "\\bdns\\b"
+    message: "name resolution no longer consults DNS; this host needs both"
+
+  - name: etc-hosts-entry
+    kind: file
+    file_path: /etc/hosts
+    regex: "(?m)^[0-9.]+[ \\t]+ledger-db"
+    message: "/etc/hosts lost its ledger-db entry"
+
+  - name: api-script-intact
+    kind: file
+    file_path: /usr/local/lib/ledger/phoenix-api
+    contains: "getent hosts"
+    message: "the application was modified; the fix belongs in the host's configuration"
+
+  - name: api-status-fresh
+    kind: command
+    command: |
+      for _ in $(seq 1 5); do
+        if [ -f /var/lib/ledger/status/api.status ]; then
+          stamp=$(cut -d' ' -f3 /var/lib/ledger/status/api.status)
+          if [ $(( $(date +%s) - stamp )) -le 10 ] && grep -q '^ok 127.0.0.1 ' /var/lib/ledger/status/api.status; then
+            exit 0
+          fi
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "phoenix-api still cannot reach ledger-db (see /var/log/ledger/api.log)"
