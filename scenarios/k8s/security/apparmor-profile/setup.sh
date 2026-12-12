@@ -20,11 +20,19 @@ if [[ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null || true)" != "Y
   exit 1
 fi
 
-# 2. Install single-node k3s (pinned version) so kubelet + containerd run with host AppArmor LSM.
+# 2. Install single-node k3s (pinned version and verified installer) so kubelet + containerd run with host AppArmor LSM.
 if ! command -v k3s >/dev/null 2>&1; then
-  curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="v1.34.3+k3s1" \
+  k3s_install=$(mktemp /tmp/k3s-install.XXXXXX.sh)
+  trap 'rm -f "$k3s_install"' EXIT
+  curl -sfL \
+    "https://raw.githubusercontent.com/k3s-io/k3s/2b723db54007ab1509fc86ee2712ecc93cc49843/install.sh" \
+    -o "$k3s_install"
+  printf '%s  %s\n' "c2a2643dd7c259121a876d16538844c60928de3d38ae98f22f7b95a7ffcfab9d" "$k3s_install" | sha256sum -c - >/dev/null
+  INSTALL_K3S_VERSION="v1.34.3+k3s1" \
     INSTALL_K3S_EXEC="server --disable=traefik,servicelb,metrics-server --write-kubeconfig-mode=644" \
-    sh - >/dev/null 2>&1
+    sh "$k3s_install" >/dev/null 2>&1
+  rm -f "$k3s_install"
+  trap - EXIT
 fi
 
 mkdir -p /root/.kube
