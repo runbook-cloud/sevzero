@@ -259,6 +259,50 @@ questions:
     answer: 3
     explanation: The CIS Kubernetes Benchmark is the product of a community consensus process and consists of secure configuration guidelines developed for Kubernetes. Runtime sandboxing, admission signature verification, and syscall detection are handled by separate tools rather than the benchmark specification.
     reference: https://www.cisecurity.org/benchmark/kubernetes
+  - id: kcsa-overview-develop-phase
+    domain: overview-of-cloud-native-security
+    question: In the Kubernetes cloud native security lifecycle phases (Develop, Distribute, Deploy, Runtime), which set of practices belongs to the Develop phase?
+    options:
+      - Static code analysis, dependency vulnerability scanning, and checking infrastructure-as-code manifests before building artifacts
+      - Enforcing Pod Security Admission and verifying image signatures at cluster admission time
+      - Monitoring kernel system calls on running nodes for anomalous processes
+      - Rotating etcd peer TLS certificates on control plane nodes
+    answer: 1
+    explanation: The Develop phase focuses on building security into source code and infrastructure definitions early through static code analysis, dependency scanning, secret scanning, and IaC checks before artifacts are packaged and distributed.
+    reference: https://kubernetes.io/docs/concepts/security/cloud-native-security/
+  - id: kcsa-overview-distroless-minimal-attack-surface
+    domain: overview-of-cloud-native-security
+    question: Why do container security guidelines recommend building production workloads on minimal or distroless base images that omit shells and package managers?
+    options:
+      - Because Kubernetes refuses to pull images that contain /bin/sh
+      - Because distroless images automatically enable Pod Security Admission in every namespace
+      - Because omitting a shell prevents the container from opening outbound TCP connections
+      - Because fewer packages reduce the number of CVEs to patch and deprive an attacker who achieves code execution of convenient tools like shells, curl, and package managers
+    answer: 4
+    explanation: Minimizing base images reduces the software footprint and the number of known vulnerabilities that must be tracked and patched. Removing shells, package managers, and network utilities also makes post-exploitation movement and payload staging much harder if an application is compromised.
+    reference: https://kubernetes.io/docs/concepts/security/application-security-checklist/
+  - id: kcsa-overview-hard-vs-soft-multi-tenancy
+    domain: overview-of-cloud-native-security
+    question: In Kubernetes multi-tenancy architecture, when is giving each tenant a dedicated cluster generally preferred over sharing a single cluster with namespaces?
+    options:
+      - When tenants must share the same etcd keyspace without network separation
+      - When hard multi-tenancy is required for untrusted or strongly regulated workloads where a shared control plane or shared node kernel is an unacceptable blast radius
+      - Whenever a workload uses ConfigMaps or Secrets
+      - Only when the cluster has fewer than three worker nodes
+    answer: 2
+    explanation: Sharing a cluster across namespaces provides soft multi-tenancy, but tenants still share the control plane and potentially node kernels. Dedicated clusters provide stronger isolation for hard multi-tenancy when untrusted or regulated workloads require a strict blast-radius boundary.
+    reference: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+  - id: kcsa-overview-4cs-defense-in-depth
+    domain: overview-of-cloud-native-security
+    question: What is the central principle of the 4C security model (Cloud, Cluster, Container, Code) in cloud native security?
+    options:
+      - Securing only the outermost Cloud layer eliminates the need to harden Cluster, Container, or Code layers
+      - Each layer replaces the layer beneath it once a workload reaches production
+      - Security must be applied in depth across every layer, because security at an inner layer such as Code cannot compensate for a weak foundation in outer layers
+      - Only the Code layer is the responsibility of the cluster operator
+    answer: 3
+    explanation: The 4C model models defense in depth as concentric layers where each layer builds upon the next. You benefit little from hardening the Code layer if the underlying Container, Cluster, or Cloud layers are left insecure.
+    reference: https://kubernetes.io/docs/concepts/security/overview/
   # ---- Kubernetes Cluster Component Security (22%) ----
   - id: kcsa-components-etcd-write
     domain: kubernetes-cluster-component-security
@@ -668,6 +712,61 @@ questions:
     answer: 2
     explanation: Network policies are implemented by the cluster's network plugin. To use NetworkPolicies, the cluster must run a networking solution that supports them; creating a NetworkPolicy resource without a controller that implements it has no effect, leaving Pod traffic unrestricted.
     reference: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  - id: kcsa-components-etcd-client-cert-auth
+    domain: kubernetes-cluster-component-security
+    question: Which etcd configuration flag requires clients connecting to the etcd client port (TCP 2379) to present a valid TLS client certificate signed by a trusted CA?
+    options:
+      - "--client-cert-auth=true"
+      - "--auto-tls=true"
+      - "--peer-auto-tls=true"
+      - "--enable-v2=true"
+    answer: 1
+    explanation: Setting --client-cert-auth=true on etcd enables mutual TLS authentication for client connections, ensuring that only clients with a valid certificate signed by the configured trusted CA (such as kube-apiserver) can read or write cluster state in etcd.
+    reference: https://etcd.io/docs/latest/op-guide/security/
+  - id: kcsa-components-apiserver-tls-min-version
+    domain: kubernetes-cluster-component-security
+    question: Which kube-apiserver flag restricts clients to modern TLS protocol versions (such as TLS 1.2 or TLS 1.3) and rejects legacy protocol handshakes?
+    options:
+      - "--secure-port"
+      - "--tls-min-version"
+      - "--client-ca-file"
+      - "--service-account-issuer"
+    answer: 2
+    explanation: The --tls-min-version flag on kube-apiserver sets the minimum TLS version supported by the server (for example VersionTLS12 or VersionTLS13), preventing clients from negotiating deprecated, weaker TLS protocol versions.
+    reference: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+  - id: kcsa-components-controller-manager-bind-address
+    domain: kubernetes-cluster-component-security
+    question: Why does Kubernetes hardening guidance recommend setting --bind-address=127.0.0.1 on kube-controller-manager and kube-scheduler?
+    options:
+      - It enables anonymous unauthenticated writes to etcd over loopback
+      - It forces all Pod-to-Pod traffic to route through the control plane node
+      - It disables TLS on kube-apiserver for faster internal reconciliation
+      - It binds their HTTPS health and metrics endpoints only to the loopback interface instead of all network interfaces, preventing external network access
+    answer: 4
+    explanation: Binding kube-controller-manager and kube-scheduler to 127.0.0.1 ensures their HTTPS endpoints (used for health checks and metrics) are only reachable locally on the control plane host rather than exposed on external network interfaces.
+    reference: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+  - id: kcsa-components-kubelet-protect-kernel-defaults
+    domain: kubernetes-cluster-component-security
+    question: What does setting protectKernelDefaults to true in the kubelet configuration do?
+    options:
+      - It prevents any container from reading /proc or /sys
+      - It automatically upgrades the node's Linux kernel when a CVE is published
+      - It causes the kubelet to error and refuse to start if the host's kernel sysctl parameters differ from the kubelet's expected defaults, rather than silently overriding them
+      - It enables AppArmor enforcement on every container regardless of Pod spec
+    answer: 3
+    explanation: When protectKernelDefaults is true, the kubelet fails to start if required kernel tuning parameters differ from its defaults instead of silently modifying host sysctls, helping administrators maintain consistent, audited node kernel settings.
+    reference: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+  - id: kcsa-components-apiserver-profiling-false
+    domain: kubernetes-cluster-component-security
+    question: Why does CIS Kubernetes Benchmark hardening recommend passing --profiling=false to kube-apiserver, kube-controller-manager, and kube-scheduler?
+    options:
+      - It disables the Go pprof profiling endpoints (/debug/pprof) that could expose sensitive runtime details or be abused to cause resource exhaustion
+      - It disables Kubernetes audit logging to save disk space on control plane nodes
+      - It turns off Prometheus metrics scraping on the kubelet
+      - It stops kube-scheduler from scoring nodes by CPU and memory utilization
+    answer: 1
+    explanation: Passing --profiling=false disables the /debug/pprof web endpoints on control plane components. Unless actively troubleshooting performance, leaving profiling disabled reduces attack surface and prevents potential disclosure of system internals or CPU/memory abuse.
+    reference: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
   # ---- Kubernetes Security Fundamentals (22%) ----
   - id: kcsa-fundamentals-pss-restricted
     domain: kubernetes-security-fundamentals
@@ -1132,6 +1231,39 @@ questions:
     answer: 4
     explanation: In the RBAC user-facing roles table, admin grants read/write access to most namespace resources including Roles, RoleBindings, and Secrets (but not writing ResourceQuotas or the Namespace itself); edit allows read/write access to most objects including Secrets, but not viewing or modifying Roles or RoleBindings; view allows read-only access to most objects, excluding Roles, RoleBindings, and Secrets.
     reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  - id: kcsa-fundamentals-audit-policy-levels
+    domain: kubernetes-security-fundamentals
+    question: Why do Kubernetes audit logging best practices recommend using the Metadata audit level (rather than Request or RequestResponse) for requests to Secret resources?
+    options:
+      - Because Metadata is the only audit level supported by kube-apiserver for core API group objects
+      - Because Request and RequestResponse log the request and response bodies, which would write sensitive Secret values into the audit logs
+      - Because Metadata automatically encrypts the audit log file with the cluster's KMS provider
+      - Because RequestResponse omits the username and timestamp of the requester
+    answer: 2
+    explanation: Logging Secret requests at Metadata records who accessed which Secret and when without capturing the request or response payloads. Using Request or RequestResponse on Secrets risks leaking confidential data into log storage systems.
+    reference: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+  - id: kcsa-fundamentals-netpol-pod-selector-empty
+    domain: kubernetes-security-fundamentals
+    question: In a Kubernetes NetworkPolicy, what does setting podSelector to {} match?
+    options:
+      - No Pods at all, effectively disabling the NetworkPolicy
+      - Every Pod across all namespaces in the entire cluster
+      - Only Pods that have no labels defined in their metadata
+      - Every Pod in the namespace where the NetworkPolicy is created
+    answer: 4
+    explanation: NetworkPolicies are namespace-scoped resources. An empty podSelector ({}) selects all Pods in that policy's namespace, which is the standard pattern used to apply default-deny ingress or egress rules across an entire namespace.
+    reference: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  - id: kcsa-fundamentals-psa-audit-mode
+    domain: kubernetes-security-fundamentals
+    question: A namespace is labeled pod-security.kubernetes.io/audit=restricted with no enforce label. What happens when a user creates a privileged Pod in that namespace?
+    options:
+      - The Pod is rejected by the API server with a 403 Forbidden error
+      - The Pod is mutated automatically to drop all Linux capabilities and run as non-root
+      - The Pod is allowed to be created, and an audit annotation describing the policy violation is added to the event recorded in the audit log
+      - The Pod is scheduled only onto control plane nodes
+    answer: 3
+    explanation: In Pod Security Admission, audit mode does not reject violating Pods; instead, it allows the request and adds an audit annotation to the recorded audit event so operators can evaluate compliance impact before enabling enforce mode.
+    reference: https://kubernetes.io/docs/concepts/security/pod-security-admission/
   # ---- Kubernetes Threat Model (16%) ----
   - id: kcsa-threat-impersonate
     domain: kubernetes-threat-model
@@ -1453,6 +1585,39 @@ questions:
     answer: 3
     explanation: "Under MITRE ATT&CK T1053.007 (Scheduled Task/Job: Container Orchestration Job), adversaries abuse task scheduling in container orchestrators such as Kubernetes to launch containers executing malicious code at set times, on a recurring basis like cron, or to maintain a count of containers over time for persistence."
     reference: https://attack.mitre.org/techniques/T1053/007/
+  - id: kcsa-threat-container-escape-capabilities
+    domain: kubernetes-threat-model
+    question: Why does granting the Linux capability CAP_SYS_ADMIN to a container represent a severe privilege escalation risk?
+    options:
+      - CAP_SYS_ADMIN permits a wide range of privileged kernel operations (such as mounting filesystems and manipulating namespaces) that can frequently be used to escape the container onto the host
+      - CAP_SYS_ADMIN grants cluster-admin RBAC permissions against kube-apiserver automatically
+      - CAP_SYS_ADMIN disables TLS verification on all Services in the namespace
+      - CAP_SYS_ADMIN allows a container to bypass kube-scheduler and evict Pods on other nodes
+    answer: 1
+    explanation: CAP_SYS_ADMIN is one of the broadest Linux capabilities and enables privileged system calls such as mount and namespace operations that attackers commonly exploit to break out of container isolation onto the underlying host. Both Baseline and Restricted Pod Security Standards disallow adding it.
+    reference: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+  - id: kcsa-threat-secret-env-vars-leakage
+    domain: kubernetes-threat-model
+    question: Why do Kubernetes security best practices generally prefer mounting Secrets as files in a volume rather than injecting them as container environment variables?
+    options:
+      - Environment variables cannot hold values larger than 64 bytes
+      - Environment variables are more easily leaked through crash dumps, debug endpoints, child processes, or logs, and cannot be updated automatically when the Secret rotates
+      - Environment variables are written to etcd in plaintext while volume-mounted Secrets are never stored in etcd
+      - Volume-mounted Secrets are automatically encrypted with per-Pod hardware keys by the kubelet
+    answer: 2
+    explanation: Environment variables are frequently exposed unintentionally in diagnostic dumps, error logs, or inherited by child processes, and they remain static for the lifetime of a container. Mounting Secrets as files in a tmpfs volume reduces accidental exposure and supports automatic kubelet updates when the Secret changes.
+    reference: https://kubernetes.io/docs/concepts/configuration/secret/
+  - id: kcsa-threat-dos-ephemeral-storage
+    domain: kubernetes-threat-model
+    question: A compromised container writes gigabytes of files to its writable layer and an emptyDir volume, filling the node's root disk and causing other Pods on the node to be evicted. Which Pod resource control mitigates this denial-of-service vector?
+    options:
+      - Setting a NetworkPolicy with an empty egress list
+      - Setting automountServiceAccountToken to false on the Pod
+      - Adding a PodDisruptionBudget with minAvailable set to 1
+      - Setting ephemeral-storage requests and limits (and optionally sizeLimit on emptyDir volumes) so the kubelet evicts the offending Pod before it exhausts node disk space
+    answer: 4
+    explanation: Configuring ephemeral-storage limits on containers and sizeLimit on emptyDir volumes lets the kubelet monitor local disk usage and evict a Pod that exceeds its limit, protecting co-located Pods and node stability from local storage exhaustion.
+    reference: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
   # ---- Platform Security (16%) ----
   - id: kcsa-platform-admission-phases
     domain: platform-security
@@ -1796,6 +1961,39 @@ questions:
     answer: 3
     explanation: According to the Falco documentation, Falco monitors a system's activity by parsing Linux system calls from the kernel at runtime, asserting the stream against a rules engine, and alerting when a rule is violated. Admission webhooks, static image scanners, and service meshes operate at other stages.
     reference: https://falco.org/docs/
+  - id: kcsa-platform-spiffe-spire-workload-identity
+    domain: platform-security
+    question: In cloud native platform security, what problem do SPIFFE and SPIRE solve for workloads running across clusters or environments?
+    options:
+      - They scan container images for OS package vulnerabilities during CI builds
+      - They enforce Linux seccomp profiles on container processes
+      - They issue short-lived, cryptographically verifiable workload identities (SVIDs such as X.509 certificates or JWTs) after attesting the node and workload, reducing reliance on static long-lived secrets
+      - They replace etcd as the backing store for Kubernetes API objects
+    answer: 3
+    explanation: SPIFFE defines an open standard for workload identity, and SPIRE implements it by attesting nodes and workloads and automatically issuing and rotating short-lived SVIDs (X.509 certificates or JWTs) for strong service-to-service authentication.
+    reference: https://spiffe.io/docs/latest/spiffe-about/overview/
+  - id: kcsa-platform-cert-manager-automation
+    domain: platform-security
+    question: Why is automating TLS certificate issuance and rotation (for example with cert-manager) a key platform security practice in Kubernetes?
+    options:
+      - It makes short-lived certificates practical at scale, shrinking the window of exposure if a private key is compromised and preventing outages from expired certificates
+      - It eliminates the need for TLS encryption on Ingress and Gateway endpoints
+      - It stores all private keys inside public ConfigMaps so every Pod can verify them
+      - It replaces RBAC authorization with X.509 certificate revocation lists
+    answer: 1
+    explanation: Automated certificate lifecycle management enables short certificate lifetimes and hands-free renewal, which limits the impact of a leaked private key while avoiding human error and expiry-driven service outages.
+    reference: https://cert-manager.io/docs/
+  - id: kcsa-platform-policy-engine-admission-webhooks
+    domain: platform-security
+    question: How do Kubernetes policy engines such as OPA Gatekeeper and Kyverno enforce custom policies before a workload is persisted to etcd?
+    options:
+      - By polling etcd every five minutes and deleting non-compliant Pods after they start
+      - By registering as Kubernetes admission webhooks (validating and/or mutating) that kube-apiserver calls during the admission phase of API requests
+      - By replacing the Linux kernel on each worker node with a policy hypervisor
+      - By modifying kube-proxy iptables rules to drop API server traffic
+    answer: 2
+    explanation: Policy engines like OPA Gatekeeper and Kyverno integrate with kube-apiserver via ValidatingWebhookConfiguration and MutatingWebhookConfiguration objects, allowing them to inspect, mutate, or reject API requests before objects are stored in etcd.
+    reference: https://kubernetes.io/docs/reference/access-authn-authz/extensible-admission-controllers/
   # ---- Compliance and Security Frameworks (10%) ----
   - id: kcsa-compliance-kube-bench
     domain: compliance-and-security-frameworks
@@ -1995,3 +2193,25 @@ questions:
     answer: 3
     explanation: The MITRE ATT&CK Containers matrix maps adversary tactics (the attacker's goals such as Initial Access, Execution, Persistence, and Privilege Escalation) to the concrete techniques observed against container platforms and orchestrators such as Kubernetes. The other options describe the CIS Benchmark, CVE databases, and PCI DSS.
     reference: https://attack.mitre.org/matrices/enterprise/containers/
+  - id: kcsa-compliance-owasp-kubernetes-top-10
+    domain: compliance-and-security-frameworks
+    question: What is the purpose of the OWASP Kubernetes Top 10 project?
+    options:
+      - It defines the official wire protocol for the Container Runtime Interface (CRI)
+      - It provides a commercial vulnerability scanner for container registries
+      - It specifies mandatory kernel sysctl values for Linux worker nodes
+      - It catalogs and prioritizes the ten most critical security risks and misconfigurations commonly found in Kubernetes environments to help practitioners focus remediation efforts
+    answer: 4
+    explanation: The OWASP Kubernetes Top 10 is a prioritized awareness document that highlights the most critical security risks in the Kubernetes ecosystem (such as insecure workload configurations, supply chain vulnerabilities, and overly permissive RBAC) to guide defense and remediation.
+    reference: https://owasp.org/www-project-kubernetes-top-ten/
+  - id: kcsa-compliance-sbom-operational-benefit
+    domain: compliance-and-security-frameworks
+    question: In supply chain compliance, what is the primary operational benefit of generating and retaining a Software Bill of Materials (SBOM) in a standard format such as SPDX or CycloneDX for every container image?
+    options:
+      - It encrypts the container image layers so unauthorized registries cannot pull them
+      - It replaces the need for runtime anomaly detection and Pod Security Standards
+      - It provides a machine-readable inventory of software components and dependencies so organizations can rapidly determine which deployed images are affected when a new CVE is disclosed
+      - It guarantees that the container image contains zero open-source dependencies
+    answer: 3
+    explanation: An SBOM lists the components, libraries, and versions inside a software artifact in a machine-readable format like SPDX or CycloneDX. When a new vulnerability is published, security teams can query their SBOMs to identify affected images immediately without re-inspecting every binary from scratch.
+    reference: https://www.cisa.gov/sbom
