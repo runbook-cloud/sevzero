@@ -220,6 +220,15 @@ needs Docker; k8s scenarios also need kind and kubectl.
   workflow run ci.yml --ref <branch>` validates everything, and is what to
   run after a change that the rules cannot see (a new runner image, a
   registry that moved).
+- A `checks.yaml` scenario is held to the same four parts as a `check.sh`
+  one. Generation 1 alone does not prove an object was edited, not
+  recreated (a deleted and re-applied Deployment is generation 1 again),
+  and a caller's "ok" log line or a heartbeat written by a patched
+  command is forgeable. Pair the session nonce with a hash of the
+  original UID, compare the command and image of every workload that must
+  stay with the manifest, and read the caller's log or the volume
+  contents, never a line the trainee's own command can print
+  (`networking/no-endpoints`, `storage/unbound-claim`, PR 122).
 - A check that grades a launcher, wrapper or script the trainee repairs
   does not stop at the attributes of the process it finds (nice, limits,
   affinity): a hand-started process has the same attributes. It runs the

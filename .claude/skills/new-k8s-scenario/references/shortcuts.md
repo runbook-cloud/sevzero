@@ -92,3 +92,13 @@ Capture the flag
   brief said to leave alone (a Service selector that matches nothing):
   grade the neighbour's selector and endpoints as collateral
   (`dns/build-custom-dns-pod`, PR 116).
+- Fix the Service selector, then delete and recreate the caller
+  (`phoenix-web`) or the server (`phoenix-api`) at generation 1 with the
+  same image and URL, but a command that echoes the "ok" log line, or as
+  a privileged pod with no limits: require nonce plus a hash of the
+  original UID, compare the whole command with the manifest, and read the
+  caller's own log (`networking/no-endpoints`, PR 122).
+- Hand-make a PV bound by `claimRef` and patch the Deployment command to
+  print the success line without writing to the volume: check that the
+  data file exists on the volume and that the command is the manifest's
+  (`storage/unbound-claim`, PR 122).

@@ -103,3 +103,10 @@ Services and units
   grading the unit: read the unit's effective properties
   (`systemctl show`) and require the main PID to belong to it
   (`linux/systemd/failed-service-unit`, PR 116).
+
+Config files
+- Strip the carriage returns while a loop of your own keeps refreshing
+  the status file the check reads: a status file is not proof of a
+  running worker, so pair it with a process fact the trainee cannot
+  forge (start time relative to PID 1) (`linux/config/invisible-character`,
+  PR 122).
