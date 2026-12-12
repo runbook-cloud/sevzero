@@ -1,0 +1,23 @@
+# Game day, step 2, "dns outage": inject DNS lookup errors for phoenix-api
+# inside phoenix-web to test alerting and failover behavior. Left running
+# without a duration after the drill ended.
+# -- platform team, game-day runbook
+apiVersion: chaos-mesh.org/v1alpha1
+kind: DNSChaos
+metadata:
+  name: gameday-dns-error
+  namespace: gameday
+  labels:
+    drill: dns-outage
+    step: "2"
+spec:
+  action: error
+  mode: all
+  patterns:
+    - phoenix-api.ledger.svc.cluster.local
+    - phoenix-api.*
+  selector:
+    namespaces:
+      - ledger
+    labelSelectors:
+      app: phoenix-web
