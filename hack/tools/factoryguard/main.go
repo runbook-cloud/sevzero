@@ -53,7 +53,21 @@ func run(args []string, dir string, stderr io.Writer) int {
 		return 2
 	}
 
-	paths, err := collectPaths(dir, baseRef)
+	var (
+		paths []string
+		err   error
+	)
+	if role == "reviewer" {
+		// Reviewer only checks the working tree (PR commits belong to the author).
+		// When baseRef is supplied, ignore Claude instruction files whose working-tree
+		// content matches baseRef byte-for-byte (restored by claude-code-action).
+		paths, err = collectPaths(dir, "")
+		if err == nil && baseRef != "" {
+			paths = filterBaseRestoredInstructions(dir, baseRef, paths)
+		}
+	} else {
+		paths, err = collectPaths(dir, baseRef)
+	}
 	if err != nil {
 		fmt.Fprintf(stderr, "factory-guard: %v\n", err)
 		return 1
@@ -124,6 +138,35 @@ func collectPaths(dir, baseRef string) ([]string, error) {
 	}
 	sort.Strings(paths)
 	return paths, nil
+}
+
+func isClaudeInstructionPath(p string) bool {
+	return p == "CLAUDE.md" || p == "AGENTS.md" || strings.HasPrefix(p, ".claude/")
+}
+
+func matchesBaseRefContent(dir, baseRef, rel string) bool {
+	cmd := exec.Command("git", "show", baseRef+":"+rel)
+	cmd.Dir = dir
+	baseBytes, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	workBytes, err := os.ReadFile(dir + "/" + rel)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(baseBytes, workBytes)
+}
+
+func filterBaseRestoredInstructions(dir, baseRef string, paths []string) []string {
+	filtered := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if isClaudeInstructionPath(p) && matchesBaseRefContent(dir, baseRef, p) {
+			continue
+		}
+		filtered = append(filtered, p)
+	}
+	return filtered
 }
 
 func isAlwaysForbidden(p string) bool {

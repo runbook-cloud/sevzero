@@ -155,6 +155,28 @@ func TestReviewerPolicy(t *testing.T) {
 			t.Fatalf("expected exit 1, got %d", code)
 		}
 	})
+
+	t.Run("allows base-restored Claude instruction files but rejects edits", func(t *testing.T) {
+		t.Parallel()
+		dir := initTestRepo(t)
+		writeFile(t, dir, "CLAUDE.md", "pr-branch version\n")
+		writeFile(t, dir, "AGENTS.md", "pr-branch agents\n")
+		gitCommitAll(t, dir, "update instructions on PR branch")
+
+		// Simulate claude-code-action restoring CLAUDE.md from base (HEAD~1).
+		writeFile(t, dir, "CLAUDE.md", "initial\n")
+		var buf bytes.Buffer
+		if code := run([]string{"reviewer", "HEAD~1"}, dir, &buf); code != 0 {
+			t.Fatalf("expected pass for base-restored CLAUDE.md, got %d: %s", code, buf.String())
+		}
+
+		// Tampering with CLAUDE.md to content not matching base must still fail.
+		writeFile(t, dir, "CLAUDE.md", "tampered\n")
+		buf.Reset()
+		if code := run([]string{"reviewer", "HEAD~1"}, dir, &buf); code != 1 {
+			t.Fatalf("expected exit 1 for tampered CLAUDE.md, got %d", code)
+		}
+	})
 }
 
 func TestRetroPolicy(t *testing.T) {
