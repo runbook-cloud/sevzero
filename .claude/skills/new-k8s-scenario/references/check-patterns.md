@@ -328,3 +328,11 @@ the check accepts a nonce on a recreated object, `kubectl get -o yaml`
 and `kubectl annotate` forge it. Store a hash of the original UID beside
 the nonce at setup and require both on the object that must have been
 edited rather than replaced (PR 87, `networking/guided-service-triage`).
+
+## Generation 1 is not proof of an edit
+
+Deleting and re-applying an object gives generation 1 again, so a
+`checks.yaml` that compares only `metadata.generation` accepts a
+replacement. Grade the nonce and the stored hash of the original UID, and
+the command and image against the manifest; for a caller, read its log
+from the pod recorded at setup (PR 122, `networking/no-endpoints`).
