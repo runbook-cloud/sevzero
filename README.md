@@ -11,7 +11,7 @@ Local-first Linux and Kubernetes practice lab. Scenarios run real chaos tools (`
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- **158 scenarios** across 28 topics (`62` `fix`, `87` `task`, `5` `ctf`, `4` `guided`) — see [docs/scenarios.md](docs/scenarios.md)
+- **167 scenarios** across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`) — see [docs/scenarios.md](docs/scenarios.md)
 - **360 multiple-choice questions** (`180` KCNA, `180` KCSA)
 - **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
@@ -137,8 +137,9 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 ## Roadmap
 
-- Deeper two-direction (repair + build) coverage across Kubestronaut and LFCS competencies.
-- Full Linux VM runtime (`v1.0.0`) for VM-only topics (AppArmor, `kubeadm` cluster upgrades, `systemd`, LVM, and kernel/sysctl).
+- Expand declarative Go grading (`checks.yaml` via `internal/grader`) across straightforward Linux and Kubernetes scenarios.
+- Deeper question banks for KCNA and KCSA plus additional host-level LFCS VM scenarios (SELinux, `libvirt`, local user/group and `/etc/sudoers` lifecycle).
+- Pre-warmed shared kind clusters across multi-task mock sittings to cut between-question startup times.
 
 ## Feedback
 

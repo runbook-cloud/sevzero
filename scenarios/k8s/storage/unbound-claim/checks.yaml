@@ -1,0 +1,33 @@
+version: 1
+checks:
+  - name: deploy-mounts-pvc
+    kind: command
+    command: "kubectl -n ledger get deploy phoenix-store -o jsonpath='{.spec.template.spec.volumes[?(@.name==\"data\")].persistentVolumeClaim.claimName}'"
+    equals: "ledger-data"
+    message: "phoenix-store no longer mounts the PersistentVolumeClaim ledger-data"
+
+  - name: pvc-bound
+    kind: json_path
+    command: "kubectl -n ledger get pvc ledger-data -o json"
+    path: "status.phase"
+    equals: "Bound"
+    message: "PersistentVolumeClaim ledger-data is not Bound"
+
+  - name: pod-ready
+    kind: command
+    command: |
+      for _ in $(seq 1 10); do
+        ready=$(kubectl -n ledger get pods -l app=phoenix-store -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+        if printf '%s' "$ready" | grep True >/dev/null; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "the phoenix-store pod is still not Ready"
+
+  - name: store-writing-heartbeat
+    kind: command
+    command: "kubectl -n ledger logs deploy/phoenix-store --tail=3"
+    contains: "heartbeat written"
+    message: "phoenix-store is running but not writing to its volume"

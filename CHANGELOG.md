@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Declarative Go scenario grader (`internal/grader`, optional `checks.yaml`) supporting `command`, `json_path`, `file`, and `http` assertions with `${SEV_*}` variable expansion and guided step reporting across `docker`, `kind`, and `vm` runtimes.
+- Two Chaos Mesh Phase 2 scenarios: `k8s/dns/chaos-dns-error` (`DNSChaos` + `chaos-dns-server`) and `k8s/networking/chaos-http-abort` (`HTTPChaos` + `PodHttpChaos`).
+- Three host-level LFCS Linux VM scenarios (`runtime: vm`): `linux/storage/configure-nfs-mount` (NFSv4 export and `/etc/fstab` mount), `linux/logging/persistent-journald-storage`, and `linux/scheduling/fix-cron-and-at-jobs`.
+- CKS CIS Kubernetes Benchmark (`cis-1.10`) remediation scenario `k8s/security/cis-kubebench-remediation` using digest-pinned multi-arch `aquasec/kube-bench:v0.10.4`.
+- Three beginner `type: guided` onboarding walkthroughs (`k8s/workloads/guided-pod-debug`, `k8s/rbac/guided-rbac-audit`, `linux/network/guided-port-triage`), bringing the catalog to 167 scenarios across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`).
+
+### Changed
+
+- Migrated six pilot scenarios (`linux/config/invisible-character`, `linux/dns/name-not-found`, `linux/permissions/too-open-to-start`, `k8s/resources/over-quota`, `k8s/networking/no-endpoints`, `k8s/storage/unbound-claim`) from `check.sh` to declarative Go-evaluated `checks.yaml`.
+
+- Ported CI matrix planner (`.github/scripts/plan.sh`), agent factory file-boundary guard (`.github/scripts/factory-guard.sh` and `hack/offline-checks/test-factory-guard.sh`), factory label sync (`.github/scripts/factory-labels.sh`), Homebrew formula renderer (`hack/render-homebrew-formula.sh`), and Linux/Kubernetes scenario scaffolders (`.claude/skills/*/scripts/scaffold.sh`) from Bash to unit-tested Go tools under `hack/tools/` (`ciplan`, `factoryguard`, `factorylabels`, `renderformula`, `scaffold`).
+- Documented the Go-first language policy in `AGENTS.md` and `CLAUDE.md` (Go primary for CLI, runtimes, CI, tooling, and tests; Bash reserved for guest-side `setup.sh`, `solution.sh`, and OS/CLI checks).
+
 ## [1.0.0] - 2026-12-12
 
 ### Added

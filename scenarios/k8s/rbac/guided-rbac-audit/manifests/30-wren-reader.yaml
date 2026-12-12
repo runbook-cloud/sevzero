@@ -1,0 +1,67 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wren-reader
+  namespace: ledger
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wren-reader
+  namespace: ledger
+  labels:
+    app: wren-reader
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wren-reader
+  template:
+    metadata:
+      labels:
+        app: wren-reader
+    spec:
+      serviceAccountName: wren-reader
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reader
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM
+              CA=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              TOK_FILE=/var/run/secrets/kubernetes.io/serviceaccount/token
+              URL=https://kubernetes.default.svc/api/v1/namespaces/ledger/configmaps/ledger-config
+              while true; do
+                tok=$(cat "$TOK_FILE")
+                body=$(curl -sS --cacert "$CA" -A wren-reader/1.0 -H "Authorization: Bearer $tok" -w '\n%{http_code}' --max-time 5 "$URL" 2>&1 || true)
+                code=$(printf '%s\n' "$body" | tail -n 1)
+                if [ "$code" = "200" ] && printf '%s' "$body" | grep '"mode":"audit"' >/dev/null; then
+                  echo "$(date -u +%FT%TZ) 200 OK: read configmap ledger-config"
+                elif [ "$code" = "403" ]; then
+                  echo "$(date -u +%FT%TZ) 403 Forbidden: cannot read configmap ledger-config"
+                else
+                  echo "$(date -u +%FT%TZ) unexpected response (HTTP ${code:-err})"
+                fi
+                sleep 3
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

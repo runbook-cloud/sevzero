@@ -1,0 +1,24 @@
+# Game day, step 3, "gateway 503": replace HTTP responses on /hostname leaving
+# phoenix-gateway with HTTP 503 while leaving /healthz untouched. Left running
+# without a duration after the drill ended.
+# -- platform team, game-day runbook
+apiVersion: chaos-mesh.org/v1alpha1
+kind: HTTPChaos
+metadata:
+  name: gameday-gateway-abort
+  namespace: gameday
+  labels:
+    drill: gateway-503
+    step: "3"
+spec:
+  mode: all
+  selector:
+    namespaces:
+      - ledger
+    labelSelectors:
+      app: phoenix-gateway
+  target: Response
+  port: 8080
+  path: /hostname
+  replace:
+    code: 503

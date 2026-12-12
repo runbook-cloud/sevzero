@@ -1,0 +1,52 @@
+version: 1
+checks:
+  - name: creds-mode
+    kind: command
+    command: "stat -c %a /etc/ledger/credentials.ini"
+    regex: "^(600|400)$"
+    message: "/etc/ledger/credentials.ini must have mode 600 or 400 (owner-only)"
+
+  - name: creds-owner
+    kind: command
+    command: "stat -c %U /etc/ledger/credentials.ini"
+    equals: "sev"
+    message: "/etc/ledger/credentials.ini is no longer owned by sev"
+
+  - name: creds-database-section
+    kind: file
+    file_path: /etc/ledger/credentials.ini
+    regex: "(?m)^\\[database\\]"
+    message: "/etc/ledger/credentials.ini lost its [database] section; the content had to stay"
+
+  - name: creds-user-key
+    kind: file
+    file_path: /etc/ledger/credentials.ini
+    regex: "(?m)^user="
+    message: "/etc/ledger/credentials.ini lost its user= entry; the content had to stay"
+
+  - name: creds-password-key
+    kind: file
+    file_path: /etc/ledger/credentials.ini
+    regex: "(?m)^password="
+    message: "/etc/ledger/credentials.ini lost its password= entry; the content had to stay"
+
+  - name: api-script-intact
+    kind: file
+    file_path: /usr/local/lib/ledger/phoenix-api
+    contains: "readable by others"
+    message: "the application was modified; fix the file, not the check"
+
+  - name: api-status-fresh
+    kind: command
+    command: |
+      for _ in $(seq 1 5); do
+        if [ -f /var/lib/ledger/status/api.status ]; then
+          stamp=$(cut -d' ' -f2 /var/lib/ledger/status/api.status)
+          if [ $(( $(date +%s) - stamp )) -le 10 ]; then
+            exit 0
+          fi
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "phoenix-api still refuses to start (see /var/log/ledger/api.log)"

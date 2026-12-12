@@ -112,7 +112,7 @@ Never trust trainee-writable state alone: pair readable `/proc/<pid>/environ` no
 | k8s workloads | Chaos Mesh `PodChaos`/`Schedule`, `chaoskube` | `workloads/scheduled-pod-kill`, `rbac/wrong-target` | Sidecar `container-kill`, `pod-failure` (pause image) |
 | k8s resources | Chaos Mesh `StressChaos` | `resources/oom-every-minute` (memory OOM on `Schedule`) | CPU pressure against a limit |
 | k8s time | Chaos Mesh `TimeChaos` | none | Skewed pod clock causing "not yet valid" cert |
-| k8s DNS and HTTP | Chaos Mesh `DNSChaos`, `HTTPChaos` | none (phase 2: DNS server, sidecar) | |
+| k8s DNS and HTTP | Chaos Mesh `DNSChaos`, `HTTPChaos` | `dns/chaos-dns-error`, `networking/chaos-http-abort` | `IOChaos`, LitmusChaos |
 | configuration mistakes | none | remaining scenarios | Not an injector's job |
 
 ## Operational notes

@@ -1,0 +1,35 @@
+spec_version: 1
+id: k8s/networking/chaos-http-abort
+title: HTTP 503 aborts on phoenix-gateway
+description: |
+  Since yesterday's game day, phoenix-web in namespace ledger gets HTTP 503
+  errors on every request to phoenix-gateway on /hostname. The phoenix-gateway
+  pod is Running and Ready, its /healthz probe still returns 200, nothing was
+  deployed since, and the Service endpoints are healthy.
+
+  The platform team runs chaos tooling in this cluster for game days. It must
+  stay installed and healthy, and the namespace they keep their game-day
+  material in is theirs: take out what is injecting the HTTP 503 faults and
+  nothing else of theirs. Restore normal HTTP 200 responses for good. Whatever
+  is intercepting phoenix-gateway's HTTP traffic is to be removed, not paused
+  or disabled; a paused experiment is a loaded game day. The phoenix-gateway
+  and phoenix-web Deployments and the phoenix-gateway Service are not to be
+  edited, restarted, scaled or replaced, and their pods are not to be
+  recreated.
+
+  Fixed means: phoenix-web logs `ok 200` answers from phoenix-gateway again
+  and no HTTP chaos rules remain on the phoenix-gateway pod, the chaos tooling
+  and the platform team's game-day namespace are still there, and the ledger
+  Deployments, Service and pods are exactly as deployed.
+track: k8s
+topic: networking
+level: intermediate
+time_limit: 25m
+type: fix
+hints:
+  - "Check phoenix-web's logs (kubectl -n ledger logs deploy/phoenix-web) and notice phoenix-gateway is Running and Ready (/healthz still passes) while /hostname returns 503. Check which namespaces and chaos tooling run in this cluster."
+  - "Chaos Mesh stores HTTP fault experiments as custom resources: kubectl get httpchaos,networkchaos,podchaos,stresschaos,schedule -A lists them, and kubectl -n ledger get podhttpchaos shows the per-pod tproxy rules applied to phoenix-gateway."
+  - "Delete the HTTPChaos experiment with kubectl delete and let Chaos Mesh unwind its PodHttpChaos tproxy rules. Do not pause it (experiment.chaos-mesh.org/pause), do not strip finalizers, do not delete the chaos-mesh or gameday namespaces, and leave the ledger Deployments, Service and pods alone."
+exams:
+  - cka/troubleshooting
+  - ckne/service-networking-and-dns

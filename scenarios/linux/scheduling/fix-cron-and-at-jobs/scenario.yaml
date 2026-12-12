@@ -1,0 +1,40 @@
+spec_version: 1
+id: linux/scheduling/fix-cron-and-at-jobs
+title: Repair a broken cron.d job, cron.allow access, and atd scheduling
+description: |
+  Ledger's recurring audit job (`/etc/cron.d/ledger-audit`) has stopped writing
+  entries to `/var/lib/ledger/cron-audit.log`, and service user `sev` is unable
+  to use `crontab` or schedule one-off `at` jobs.
+
+  Diagnose and repair the host scheduling configuration:
+
+  1. Fix `/etc/cron.d/ledger-audit` (syntax, user field, ownership, and file
+     permissions) so `cron` runs `/usr/local/bin/wren-audit` every minute
+     (`* * * * *`) as user `sev`.
+  2. Update `/etc/cron.allow` so user `sev` is permitted to use `crontab`
+     (keep `root` allowed).
+  3. Update `/etc/at.allow` so user `sev` is permitted to schedule `at` jobs
+     (keep `root` allowed), and ensure both `cron.service` and `atd.service`
+     are `active` and `enabled`.
+  4. Verify `cron` executes `/usr/local/bin/wren-audit` as `sev` into
+     `/var/lib/ledger/cron-audit.log` and that `sev` can schedule `at` jobs.
+  5. Leave `/usr/local/bin/wren-audit` and `/etc/ledger/cron-audit.env` intact.
+track: linux
+topic: scheduling
+level: intermediate
+time_limit: 15m
+type: fix
+runtime: vm
+vm:
+  cpus: 2
+  memory: 2GiB
+  disk: 10GiB
+privileges:
+  - root
+  - network
+hints:
+  - "Check `journalctl -u cron.service --no-pager`, `ls -l /etc/cron.d/ledger-audit`, and `systemctl status cron atd`."
+  - "In `/etc/cron.d/ledger-audit`, use `0644` permissions owned by `root:root` and include the username column: `* * * * * sev /usr/local/bin/wren-audit`."
+  - "Add `sev` to `/etc/cron.allow` and `/etc/at.allow`, then run `systemctl enable --now cron atd` and wait up to one minute for `/var/lib/ledger/cron-audit.log`."
+exams:
+  - lfcs/operations-deployment

@@ -1,0 +1,68 @@
+version: 1
+checks:
+  - name: deploy-pod-label
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.metadata.labels.app"
+    equals: "phoenix-api"
+    message: "the phoenix-api pod labels were changed; fix the Service instead"
+
+  - name: deploy-api-generation
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; fix the Service instead"
+
+  - name: deploy-web-generation
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; fix Service phoenix-api instead"
+
+  - name: deploy-web-image
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "spec.template.spec.containers[0].image"
+    equals: "quay.io/curl/curl:8.22.0"
+    message: "Deployment phoenix-web container image was changed"
+
+  - name: deploy-web-command
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "spec.template.spec.containers[0].command[2]"
+    contains: "http://phoenix-api.ledger.svc.cluster.local:8080/hostname"
+    message: "Deployment phoenix-web probe command was altered"
+
+  - name: service-type
+    kind: json_path
+    command: "kubectl -n ledger get svc phoenix-api -o json"
+    path: "spec.type"
+    equals: "ClusterIP"
+    message: "Service phoenix-api must stay a ClusterIP Service"
+
+  - name: service-selector
+    kind: json_path
+    command: "kubectl -n ledger get svc phoenix-api -o json"
+    path: "spec.selector.app"
+    equals: "phoenix-api"
+    message: "Service phoenix-api must select app=phoenix-api pods"
+
+  - name: service-ready-endpoints
+    kind: command
+    command: "kubectl -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[*]}'"
+    regex: "\\S+"
+    message: "Service phoenix-api still has no ready endpoints"
+
+  - name: web-reaches-api
+    kind: command
+    command: |
+      for _ in $(seq 1 10); do
+        if kubectl -n ledger logs deploy/phoenix-web --tail=1 2>/dev/null | grep 'ok: phoenix-api answered' >/dev/null; then
+          exit 0
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-web still cannot reach phoenix-api through the Service"
