@@ -125,3 +125,11 @@ Config files
   duplicate UID 0, and a rewritten unit file whose env file is derived
   from itself. Match groups and commands exactly (`getent`, `sudo -l -U`),
   check the UID, and hash the unit.
+- Add a second sudoers grant (`/bin/bash`, `vim`, `cat`) beside the
+  allowed one when the check probes only a few denied commands: probe a
+  shell, an editor and a root-file read as the account, and compare its
+  UID and exact group list (`linux/users/manage-local-users-and-sudoers`,
+  PR 135).
+- Rewrite the job's `run=` line to print the expected header and carry
+  the required command name as a no-op word: require the output the real
+  command alone produces (`linux/scheduling/works-by-hand`, PR 132).

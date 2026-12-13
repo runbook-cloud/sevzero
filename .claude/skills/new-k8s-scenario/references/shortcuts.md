@@ -131,3 +131,14 @@ Capture the flag
 - Tolerate the dedicated key plus a blanket `Exists` on the control-plane
   taint: grade the tolerations as a set, against exactly what the brief
   allows (`scheduling/nowhere-to-run`, PR 129).
+- Fix the one field, but set `readOnlyRootFilesystem: false`,
+  `runAsNonRoot: false` or drop `capabilities.drop`; or delete and
+  re-apply the Deployment with no securityContext and no nonce: compare
+  the whole securityContext (`probes/broken-liveness-loop`,
+  `workloads/fix-container-entrypoint`, PRs 125, 127).
+- Bind the Role to `system:serviceaccounts` or `system:authenticated`
+  instead of the named account: require the one subject and no group
+  (`rbac/forbidden-settings`, PR 128).
+- Write the `/etc/hosts` entry in upper case where the check is
+  case-sensitive and DNS answers anyway: grade the resolved answer from a
+  caller (`dns/build-custom-dns-pod`, PR 126).
