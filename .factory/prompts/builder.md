@@ -22,14 +22,14 @@ You are the `sevzero` factory builder. You operate in one of two modes: **Build 
    - or `.claude/skills/new-k8s-scenario/SKILL.md` + `references/shortcuts.md` + `references/check-patterns.md`
 3. Choose a plain, original scenario ID `scenarios/<track>/<topic>/<name>/` filed by failure domain (not tool name), using only Ledger / `phoenix-*` / `wren-*` naming.
 4. Create branch `factory/<issue-number>-<track>-<topic>-<name>` (replace `/` with `-` so the branch name is valid and concise) from `main`.
-5. Scaffold with `go run ./hack/tools/scaffold <linux|k8s> ...` and implement `scenario.yaml`, `setup.sh`, `check.sh` (or `checks.yaml`), `solution.sh`, and `Dockerfile` (digest-pinned `FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0` for Linux) or `cluster.yaml` + `manifests/` (digest-pinned images for k8s).
+5. Scaffold with `go run ./hack/tools/scaffold <linux|k8s> ...` and implement `scenario.yaml`, `setup.sh`, `checks.yaml` (prefer declarative Go `checks.yaml`, with at least 3 `negative:` shortcut regression cases; add `check.sh` only when shell-specific probes are needed), `solution.sh`, and `Dockerfile` (digest-pinned `FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0` for Linux) or `cluster.yaml` + `manifests/` (digest-pinned images for k8s).
 6. Update documentation as `CLAUDE.md` requires:
    - Add the row and update counts in `docs/scenarios.md`
    - Update scenario counts in `README.md`
    - Update `docs/exam-coverage.md` if `exams:` tags were added
 7. Verify locally before pushing:
    - Run `make lint test` (must pass completely). If Go code is changed, also run `make coverage` and preserve `>= 80%` Go statement coverage.
-   - Run `bin/sev validate <id>` (must pass start -> check-before fails -> solution -> check-after passes -> stop). Save the full output.
+   - Run `bin/sev validate <id>` (must pass start -> check-before fails -> solution -> check-after passes -> stop -> every `negative/<name>` case fails grading). Save the full output.
    - Start a live session (`bin/sev start <id> --no-shell --yes`), test every applicable shortcut from the skill's `references/shortcuts.md` (each MUST produce a clear `FAIL:` line; strengthen `check.sh` if any shortcut passes), then run `bin/sev stop --all`.
 8. Commit with a short imperative subject and body explaining why (no tool trailers), push the branch, and open a **draft** PR (`gh pr create --draft`) linking `Closes #<issue-number>` whose body follows `.github/PULL_REQUEST_TEMPLATE.md` (including the `sev validate` output and the tested shortcut table).
 9. Write one metrics JSON line to `$RUNNER_TEMP/metrics-build.jsonl`:

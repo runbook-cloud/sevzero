@@ -120,3 +120,37 @@ call the check makes can be steered. Export `GIT_CONFIG_GLOBAL=/dev/null`,
 parent hashes and author/date recorded at setup, never on the working
 copy. After the check passes once, run it again with each of these set;
 every one must FAIL (PR 110, `files/git-hotfix-release`).
+
+## Declarative checks (`checks.yaml`)
+
+`internal/grader` evaluates `checks.yaml` inside the container with
+`file`, `command`, `json_path`, and `http` checks, expanding `${SEV_*}`
+in assertion values and passing them into `command` shells. Keep
+declarative checks held to the same anti-shortcut bar as `check.sh`:
+
+- **Anchor `kind: file` assertions and never trust them alone.** Use
+  multiline regexes (`(?m)^QUEUE_HOST=localhost$`, `(?m)^every=10$`) and
+  `not_contains: "\r"` rather than loose substring matches
+  (`config/invisible-character`, `scheduling/works-by-hand`). Pair
+  config-file checks with a live runtime proof so editing the file
+  without fixing the service fails.
+- **Verify file type, symlink target, and nonce-derived content in
+  `command` checks.** In `files/fix-broken-symlinks/checks.yaml`, each
+  release file is checked as a regular file (`[ ! -L ] && [ -f ]`) whose
+  contents match a `${SEV_NONCE}`-derived `INSTANCE=` hash, the retired
+  `/etc/ledger/releases/v1.9` path must not exist, every active link is
+  verified with `[ -L ]` and `readlink -f`, and
+  `find /etc/ledger/active -xtype l` must return empty (`equals: ""`).
+- **Pair status files and log tails with unforgeable process facts.**
+  Checking `/var/lib/ledger/status/worker.status` freshness
+  (`config/invisible-character`) or `tail -n1` of
+  `/var/log/tickd/tickd.log` plus a fresh `snap-*.txt`
+  (`scheduling/works-by-hand`) is forgeable on its own. Pair it with
+  `/proc/<pid>/status` state (rejecting `T`/`t` SIGSTOP) and start-time
+  relative to PID 1 so a replayed `TICKD_INSTANCE=$SEV_NONCE` or decoy
+  writer cannot pass.
+- **Protect scripts and collateral explicitly.** Use `kind: file` with
+  `not_exists: true` (or a `command` hash/content check) to catch
+  modified application binaries, recreated retired paths, or deleted
+  evidence rather than checking only a single substring
+  (`config/invisible-character`, `files/fix-broken-symlinks`).

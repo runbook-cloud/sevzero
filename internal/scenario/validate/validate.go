@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thiha-min-thant/sevzero/internal/grader"
 	"github.com/thiha-min-thant/sevzero/internal/runtime"
 	"github.com/thiha-min-thant/sevzero/internal/scenario"
 	"github.com/thiha-min-thant/sevzero/internal/session"
@@ -102,7 +103,7 @@ func Run(ctx context.Context, rt runtime.Runtime, store *session.Store, spec *sc
 		})
 	}
 	defer func() {
-		if failure != nil && opts.Keep {
+		if failure != nil && opts.Keep && !stopped {
 			fmt.Fprintf(out, "  keeping session %s for inspection (sev stop --session %s)\n", sess.ID, sess.ID)
 			return
 		}
@@ -170,7 +171,79 @@ func Run(ctx context.Context, rt runtime.Runtime, store *session.Store, spec *sc
 	if failure != nil {
 		return rep, failure
 	}
+
+	if spec.HasFile(scenario.FileChecks) {
+		suite, err := grader.Load(spec.Path(scenario.FileChecks))
+		if err != nil {
+			failure = fmt.Errorf("%w: load %s: %w", ErrFailed, scenario.FileChecks, err)
+			return rep, failure
+		}
+		for _, nc := range suite.Negative {
+			if !step("negative/"+nc.Name, func() (string, error) {
+				return runNegativeCase(ctx, rt, store, spec, nc, opts, out)
+			}) {
+				return rep, failure
+			}
+		}
+	}
+
 	return rep, nil
+}
+
+func runNegativeCase(ctx context.Context, rt runtime.Runtime, store *session.Store, spec *scenario.Spec, nc grader.NegativeCase, opts Options, out io.Writer) (string, error) {
+	negSess, err := store.Create(spec.ID, spec.Track, spec.Duration())
+	if err != nil {
+		return "", fmt.Errorf("%w: negative/%s create session: %w", ErrFailed, nc.Name, err)
+	}
+	if err := rt.Start(ctx, spec, negSess); err != nil {
+		_ = rt.Stop(context.WithoutCancel(ctx), negSess)
+		_ = store.Stop(negSess)
+		return "", fmt.Errorf("%w: negative/%s start: %w", ErrFailed, nc.Name, err)
+	}
+	if err := store.Save(negSess); err != nil {
+		_ = rt.Stop(context.WithoutCancel(ctx), negSess)
+		_ = store.Stop(negSess)
+		return "", fmt.Errorf("%w: negative/%s save session: %w", ErrFailed, nc.Name, err)
+	}
+
+	var (
+		detail  string
+		caseErr error
+	)
+	execRes, err := rt.Exec(ctx, negSess, []byte(nc.Run+"\n"), runtime.ExecOptions{
+		Label:   "negative/" + nc.Name,
+		Env:     runtime.BaseEnv(spec, negSess),
+		Timeout: runtime.SolutionTimeout,
+	})
+	switch {
+	case err != nil:
+		caseErr = fmt.Errorf("%w: negative/%s could not run: %w", ErrFailed, nc.Name, err)
+	case execRes.ExitCode != 0:
+		detail = execRes.Output()
+		caseErr = fmt.Errorf("%w: negative/%s shortcut exited %d:\n%s", ErrFailed, nc.Name, execRes.ExitCode, detail)
+	default:
+		checkRes, cerr := rt.Check(ctx, spec, negSess, runtime.CheckOptions{})
+		detail = checkRes.Output
+		switch {
+		case cerr != nil:
+			caseErr = fmt.Errorf("%w: negative/%s check could not run: %w", ErrFailed, nc.Name, cerr)
+		case checkRes.Passed:
+			caseErr = fmt.Errorf("%w: negative/%s shortcut passed grading (expected FAIL): %s\n%s", ErrFailed, nc.Name, nc.Why, checkRes.Output)
+		}
+	}
+
+	if caseErr != nil && opts.Keep {
+		fmt.Fprintf(out, "  keeping negative session %s for inspection (sev stop --session %s)\n", negSess.ID, negSess.ID)
+		return detail, caseErr
+	}
+	if stopErr := rt.Stop(context.WithoutCancel(ctx), negSess); stopErr != nil {
+		if caseErr == nil {
+			caseErr = fmt.Errorf("%w: negative/%s stop: %w", ErrFailed, nc.Name, stopErr)
+		}
+	} else if stopErr := store.Stop(negSess); stopErr != nil && caseErr == nil {
+		caseErr = fmt.Errorf("%w: negative/%s stop: %w", ErrFailed, nc.Name, stopErr)
+	}
+	return detail, caseErr
 }
 
 // LastLine is the last non-empty line of s, trimmed: where a ctf

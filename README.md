@@ -139,9 +139,11 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 ## Roadmap
 
-- Expand declarative Go grading (`checks.yaml` via `internal/grader`) across straightforward Linux and Kubernetes scenarios.
-- Deeper question banks for KCNA and KCSA plus additional host-level LFCS VM scenarios (SELinux, `libvirt`, local user/group and `/etc/sudoers` lifecycle).
-- Pre-warmed shared kind clusters across multi-task mock sittings to cut between-question startup times.
+Focused on sharpening Linux and Kubernetes skills with Chaos Engineering for exams, interviews, and day-to-day operations:
+
+- **Faster drills & feedback:** pre-warmed shared `kind` clusters for timed `sev mock` sittings, post-check chaos debriefs, richer `sev review` post-mortems, and continued declarative Go `checks.yaml` migrations.
+- **Deeper real-world chaos & Linux VMs:** kernel-level `tc`/`netem` faults, Kubernetes `IOChaos`, cascading multi-root-cause incident drills, and remaining LFCS VM topics (`SELinux`, `autofs`, `libvirt`).
+- **Depth & production realism:** deeper KCNA/KCSA banks (300+ each), external scenario packs (`sev init --pack`), multi-node Lima VM clusters for HA control-plane and etcd quorum drills, and OpenSSF Best Practices Gold.
 
 ## Feedback
 

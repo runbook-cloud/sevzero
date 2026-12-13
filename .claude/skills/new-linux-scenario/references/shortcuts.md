@@ -110,3 +110,54 @@ Config files
   running worker, so pair it with a process fact the trainee cannot
   forge (start time relative to PID 1) (`linux/config/invisible-character`,
   PR 122).
+- Point a symlink at the right target through an intermediate hop link
+  outside the directory the check inspects: resolve every link with
+  `readlink -f` and require the resolved path inside the active tree
+  (`linux/files/fix-broken-symlinks`, PR 131).
+- Run a background loop that writes the log lines and snapshot files the
+  check reads while the job file stays untouched: a log or directory the
+  trainee can write is not proof; run the job the way the scheduler does
+  and require the output only it produces (`linux/scheduling/works-by-hand`,
+  PR 132).
+- VM scenarios (`linux/users/manage-local-users-and-sudoers`, PR 135,
+  static review only): a sudoers rule with an extra command, membership
+  in a similarly named group (`ledger-ops-old`, matched by `grep -Fw`), a
+  duplicate UID 0, and a rewritten unit file whose env file is derived
+  from itself. Match groups and commands exactly (`getent`, `sudo -l -U`),
+  check the UID, and hash the unit.
+- Add a second sudoers grant (`/bin/bash`, `vim`, `cat`) beside the
+  allowed one when the check probes only a few denied commands: probe a
+  shell, an editor and a root-file read as the account, and compare its
+  UID and exact group list (`linux/users/manage-local-users-and-sudoers`,
+  PR 135).
+- Rewrite the job's `run=` line to print the expected header and carry
+  the required command name as a no-op word: require the output the real
+  command alone produces (`linux/scheduling/works-by-hand`, PR 132).
+
+Declarative checks (`checks.yaml`)
+- **Fake objects:** write a fresh timestamp into
+  `/var/lib/ledger/status/worker.status` (`config/invisible-character`)
+  or drop a hand-crafted `snap-*.txt` starting with `phoenix-snapshot v1`
+  into `/var/lib/ledger/snapshots` (`scheduling/works-by-hand`) without
+  fixing the underlying worker or scheduled job.
+- **Wrong place:** copy the release files into `/etc/ledger/active/`
+  instead of symlinking them, recreate `/etc/ledger/releases/v1.9` so
+  old links resolve, or leave extra dangling symlinks in
+  `/etc/ledger/active` (`files/fix-broken-symlinks`).
+- **Field, not behaviour:** satisfy `kind: file` regex or `contains`
+  assertions on `/etc/ledger/worker.env`,
+  `/usr/local/lib/ledger/phoenix-worker`, or
+  `/etc/tickd/jobs.d/phoenix-snapshot.job` while breaking the live
+  script or leaving the worker stopped (`config/invisible-character`,
+  `scheduling/works-by-hand`).
+- **Readiness gaming:** restart `tickd` with `TICKD_INSTANCE=$SEV_NONCE`
+  copied from `/proc/<pid>/environ`, or `SIGSTOP` the real worker while
+  a helper loop keeps refreshing the status file
+  (`scheduling/works-by-hand`, `config/invisible-character`).
+- **Log spoofing:** append a forged `job=phoenix-snapshot ... exit=0`
+  line with the current timestamp to `/var/log/tickd/tickd.log` to pass
+  a `tail -n1` log check (`scheduling/works-by-hand`).
+- **Timing:** pass during a short `for _ in $(seq 1 5)` / `seq 1 8`
+  freshness poll with a one-off status write or manual snapshot that
+  goes stale right after (`config/invisible-character`,
+  `scheduling/works-by-hand`).

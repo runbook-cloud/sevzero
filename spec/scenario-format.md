@@ -155,7 +155,7 @@ checks:
     message: "deployment phoenix-api was recreated instead of edited"
 ```
 
-Top-level fields are `version` (`1` or omitted) and a non-empty `checks` list. Every check requires `name`, `kind`, and `message` (emitted as `FAIL: <message> (<detail>)` on failure).
+Top-level fields are `version` (`1` or omitted), a non-empty `checks` list, and an optional `negative` list of shortcut regression cases. [`checks.schema.json`](checks.schema.json) defines the JSON Schema contract validated by `make schema`. Every check requires `name`, `kind`, and `message` (emitted as `FAIL: <message> (<detail>)` on failure).
 
 ### Supported kinds
 
@@ -178,9 +178,21 @@ The grader receives the same `SEV_*` environment variables as `check.sh` (`SEV_N
 
 For `type: guided` scenarios, setting `step: <N>` (1-indexed) on a check causes the grader to emit `STEP <N>: PASS` or `STEP <N>: FAIL` in its output, matching the `check.sh` guided contract consumed by `sev check`.
 
-### Anti-shortcut standard
+### Anti-shortcut standard and `negative:` cases
 
 `checks.yaml` is held to the same four-part grading standard as `check.sh`: symptom gone, root cause fixed rather than hidden, collateral intact, and no forgeable signals trusted on their own (pair `${SEV_NONCE}` with an unforgeable fact such as a UID hash or manifest-verified image and command).
+
+To prevent shortcut regressions, `checks.yaml` accepts an optional `negative:` list:
+
+```yaml
+negative:
+  - name: literal-env-instead-of-configmap
+    why: "Setting LOG_LEVEL=info as a literal hides the bug"
+    run: |
+      kubectl -n ledger set env deploy/phoenix-api LOG_LEVEL=info
+```
+
+Each entry requires a unique non-empty `name`, a non-empty `why` explaining why the shortcut is invalid, and a non-empty `run` shell script. When `sev validate <id>` runs on a scenario with `negative:` entries, it starts a fresh session per entry, applies `run` via `rt.Exec`, verifies that grading fails, and stops the session. If grading passes after `run`, validation fails and names the escaping shortcut.
 
 ## Add-ons
 
