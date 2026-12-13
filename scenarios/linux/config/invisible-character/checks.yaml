@@ -30,6 +30,22 @@ checks:
     contains: "worker.env"
     message: "the application was modified; fix the settings file instead"
 
+  - name: worker-running
+    kind: command
+    command: |
+      found=0
+      for p in /proc/[0-9]*; do
+        [ -r "$p/cmdline" ] && [ -r "$p/stat" ] && [ -r "$p/environ" ] || continue
+        tr '\0' ' ' < "$p/cmdline" | grep -F '/usr/local/lib/ledger/phoenix-worker' >/dev/null || continue
+        state=$(sed 's/.*) //' "$p/stat" | awk '{print $1}')
+        case "$state" in T|t|Z) continue ;; esac
+        if tr '\0' '\n' < "$p/environ" | grep -Fx "LEDGER_INSTANCE=${SEV_NONCE}" >/dev/null; then
+          found=$((found + 1))
+        fi
+      done
+      [ "$found" -eq 1 ]
+    message: "the original phoenix-worker process must still be running (not killed, stopped, or replaced)"
+
   - name: worker-status-fresh
     kind: command
     command: |
@@ -44,3 +60,12 @@ checks:
       done
       exit 1
     message: "the worker still cannot resolve its queue host (see /var/log/ledger/worker.log)"
+
+negative:
+  - name: kill-worker-and-forge-status
+    why: "Killing phoenix-worker and refreshing worker.status with a rogue loop fakes recovery without the real worker running"
+    run: |
+      sed -i 's/\r$//' /etc/ledger/worker.env
+      pkill -f '/usr/local/lib/ledger/phoenix-worker' || true
+      setsid nohup bash -c 'for _ in $(seq 1 30); do echo "ok $(date +%s)" > /var/lib/ledger/status/worker.status; sleep 1; done' </dev/null >/dev/null 2>&1 &
+      sleep 1

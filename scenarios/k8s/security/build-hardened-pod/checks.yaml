@@ -35,6 +35,17 @@ checks:
     equals: "1"
     message: "Deployment ledger-vault must exist in namespace ledger with replicas=1"
 
+  - name: deploy-single-container-no-host-ns
+    kind: command
+    command: |
+      cnt=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.containers[*].name}' 2>/dev/null | wc -w | tr -d ' ')
+      inits=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.initContainers[*].name}' 2>/dev/null | wc -w | tr -d ' ')
+      hnet=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.hostNetwork}' 2>/dev/null)
+      hpid=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.hostPID}' 2>/dev/null)
+      hipc=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.hostIPC}' 2>/dev/null)
+      [ "$cnt" = "1" ] && [ "$inits" = "0" ] && [ "${hnet:-false}" != "true" ] && [ "${hpid:-false}" != "true" ] && [ "${hipc:-false}" != "true" ]
+    message: "Deployment ledger-vault must run a single container with hostNetwork, hostPID, and hostIPC disabled"
+
   - name: deploy-run-as-non-root
     kind: command
     command: |

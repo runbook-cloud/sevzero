@@ -30,6 +30,22 @@ checks:
     contains: "getent hosts"
     message: "the application was modified; the fix belongs in the host's configuration"
 
+  - name: api-running
+    kind: command
+    command: |
+      found=0
+      for p in /proc/[0-9]*; do
+        [ -r "$p/cmdline" ] && [ -r "$p/stat" ] && [ -r "$p/environ" ] || continue
+        tr '\0' ' ' < "$p/cmdline" | grep -F '/usr/local/lib/ledger/phoenix-api' >/dev/null || continue
+        state=$(sed 's/.*) //' "$p/stat" | awk '{print $1}')
+        case "$state" in T|t|Z) continue ;; esac
+        if tr '\0' '\n' < "$p/environ" | grep -Fx "LEDGER_INSTANCE=${SEV_NONCE}" >/dev/null; then
+          found=$((found + 1))
+        fi
+      done
+      [ "$found" -eq 1 ]
+    message: "the original phoenix-api process must still be running (not killed, stopped, or replaced)"
+
   - name: api-status-fresh
     kind: command
     command: |
@@ -44,3 +60,12 @@ checks:
       done
       exit 1
     message: "phoenix-api still cannot reach ledger-db (see /var/log/ledger/api.log)"
+
+negative:
+  - name: kill-api-and-forge-status
+    why: "Killing phoenix-api and refreshing api.status with a rogue loop fakes recovery without the real service running"
+    run: |
+      sed -i 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf
+      pkill -f '/usr/local/lib/ledger/phoenix-api' || true
+      setsid nohup bash -c 'for _ in $(seq 1 30); do echo "ok 127.0.0.1 $(date +%s)" > /var/lib/ledger/status/api.status; sleep 1; done' </dev/null >/dev/null 2>&1 &
+      sleep 1

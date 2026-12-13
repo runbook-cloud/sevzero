@@ -32,12 +32,14 @@ func TestRunCreatesAllLabels(t *testing.T) {
 	if !slices.Equal(calls[0], wantFirst) {
 		t.Fatalf("first call = %v, want %v", calls[0], wantFirst)
 	}
-	var names []string
+	gotNames := make([]string, 0, len(calls))
 	for _, c := range calls {
-		names = append(names, c[3])
+		gotNames = append(gotNames, c[3])
 	}
-	if !slices.Contains(names, "grader:harden") {
-		t.Fatalf("created labels %v do not include grader:harden", names)
+	for _, want := range []string{"triage:go", "escape:reproduced", "escape:not-reproduced", "grader:harden"} {
+		if !slices.Contains(gotNames, want) {
+			t.Errorf("missing expected label %q in %v", want, gotNames)
+		}
 	}
 }
 

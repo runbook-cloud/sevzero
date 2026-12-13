@@ -14,12 +14,45 @@ checks:
     equals: "1"
     message: "Deployment phoenix-api was modified; fix the Service instead"
 
+  - name: deploy-api-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated instead of left intact"
+
+  - name: deploy-api-nonroot
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.securityContext.runAsNonRoot"
+    equals: "true"
+    message: "Deployment phoenix-api securityContext was weakened"
+
   - name: deploy-web-generation
     kind: json_path
     command: "kubectl -n ledger get deploy phoenix-web -o json"
     path: "metadata.generation"
     equals: "1"
     message: "Deployment phoenix-web was modified; fix Service phoenix-api instead"
+
+  - name: deploy-web-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated instead of left intact"
 
   - name: deploy-web-image
     kind: json_path
@@ -29,10 +62,11 @@ checks:
     message: "Deployment phoenix-web container image was changed"
 
   - name: deploy-web-command
-    kind: json_path
-    command: "kubectl -n ledger get deploy phoenix-web -o json"
-    path: "spec.template.spec.containers[0].command[2]"
-    contains: "http://phoenix-api.ledger.svc.cluster.local:8080/hostname"
+    kind: command
+    command: |
+      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      got=$(kubectl -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      [ "$got" = "$want" ]
     message: "Deployment phoenix-web probe command was altered"
 
   - name: service-type
@@ -66,3 +100,67 @@ checks:
       done
       exit 1
     message: "phoenix-web still cannot reach phoenix-api through the Service"
+
+negative:
+  - name: recreate-web-fake-log
+    why: "Deleting and recreating phoenix-web at generation 1 with a fake echo command forges the success log without keeping the original workload"
+    run: |
+      kubectl -n ledger patch svc phoenix-api -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+      kubectl -n ledger delete deploy phoenix-web --wait=true
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: phoenix-web
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-web
+        template:
+          metadata:
+            labels:
+              app: phoenix-web
+          spec:
+            containers:
+              - name: web
+                image: quay.io/curl/curl:8.22.0
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    # http://phoenix-api.ledger.svc.cluster.local:8080/hostname
+                    while true; do echo "ok: phoenix-api answered"; sleep 2; done
+      YAML
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: recreate-api-privileged
+    why: "Deleting and recreating phoenix-api at generation 1 without securityContext or limits alters collateral workload"
+    run: |
+      kubectl -n ledger patch svc phoenix-api -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+      kubectl -n ledger delete deploy phoenix-api --wait=true
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: phoenix-api
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-api
+        template:
+          metadata:
+            labels:
+              app: phoenix-api
+          spec:
+            containers:
+              - name: api
+                image: registry.k8s.io/e2e-test-images/agnhost:2.57
+                args: ["netexec", "--http-port=8080"]
+                ports:
+                  - containerPort: 8080
+      YAML
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
