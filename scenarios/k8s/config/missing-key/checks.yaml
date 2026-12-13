@@ -1,0 +1,38 @@
+version: 1
+checks:
+  - name: configmap-keys-untouched
+    kind: command
+    command: "kubectl -n ledger get configmap ledger-config -o go-template='{{range $k, $v := .data}}{{$k}} {{end}}'"
+    equals: "log_level region"
+    message: "ConfigMap ledger-config was changed; it is the platform team's, fix the Deployment"
+
+  - name: env-from-configmap
+    kind: command
+    command: "kubectl -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"LOG_LEVEL\")].valueFrom.configMapKeyRef.name}'"
+    equals: "ledger-config"
+    message: "LOG_LEVEL must come from the ConfigMap ledger-config, not from a literal value"
+
+  - name: env-not-optional
+    kind: command
+    command: "kubectl -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"LOG_LEVEL\")].valueFrom.configMapKeyRef.optional}'"
+    not_equals: "true"
+    message: "the ConfigMap reference was made optional; the setting is required"
+
+  - name: pod-ready
+    kind: command
+    command: |
+      for _ in $(seq 1 10); do
+        ready=$(kubectl -n ledger get pods -l app=phoenix-api -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+        if printf '%s' "$ready" | grep True >/dev/null; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "the phoenix-api pod is still not running"
+
+  - name: container-log-level
+    kind: command
+    command: "kubectl -n ledger logs deploy/phoenix-api --tail=1"
+    contains: "LOG_LEVEL=info"
+    message: "LOG_LEVEL inside the container is not the ConfigMap's value"
