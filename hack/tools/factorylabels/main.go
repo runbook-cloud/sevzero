@@ -26,6 +26,7 @@ var factoryLabels = []labelSpec{
 	{Name: "factory:escape", Color: "B60205", Description: "Bug or grading escape found after merge; feeds factory retro"},
 	{Name: "escape:reported", Color: "FBCA04", Description: "Community-reported grader shortcut pending maintainer triage"},
 	{Name: "factory:learning", Color: "5319E7", Description: "Retrospective learning PR updating factory prompts or skills"},
+	{Name: "factory:docs", Color: "0052CC", Description: "Documentation sync draft PR opened by the factory docs agent"},
 	{Name: "scenario", Color: "0075CA", Description: "New scenario proposal or scenario change"},
 }
 

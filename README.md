@@ -11,8 +11,8 @@ Local-first Linux and Kubernetes practice lab. Scenarios run real chaos tools (`
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- **167 scenarios** across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`) — see [docs/scenarios.md](docs/scenarios.md)
-- **360 multiple-choice questions** (`180` KCNA, `180` KCSA)
+- <!-- gen:scenario-counts -->**168 scenarios** across 30 topics (`66` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
 - **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
 `sevzero` is an independent project and is not affiliated with or endorsed by the CNCF or the Linux Foundation; Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are trademarks of the Linux Foundation.
@@ -60,15 +60,17 @@ Use `./bin/sev hint` for progressive hints or `./bin/sev shell` to re-attach.
 
 Scenarios and question banks map to all six CNCF Kubestronaut exams, including CKNE (required from 15 February 2027), plus the Linux Foundation Certified System Administrator (LFCS) exam across Docker-compatible Linux domains:
 
+<!-- gen:exam-counts -->
 | Exam | Format | Time | Scenarios | Questions | Domains | Name |
 |---|---|---|---:|---:|---|---|
-| `kcna` | multiple-choice | 90m | 0 | 180 | 4/4 | Kubernetes and Cloud Native Associate |
-| `kcsa` | multiple-choice | 90m | 0 | 180 | 6/6 | Kubernetes and Cloud Native Security Associate |
-| `cka` | hands-on | 120m | 75 | 0 | 5/5 | Certified Kubernetes Administrator |
-| `ckad` | hands-on | 120m | 48 | 0 | 5/5 | Certified Kubernetes Application Developer |
-| `cks` | hands-on | 120m | 36 | 0 | 6/6 | Certified Kubernetes Security Specialist |
-| `ckne` | hands-on | 120m | 48 | 0 | 5/5 | Certified Kubernetes Network Engineer |
-| `lfcs` | hands-on | 120m | 34 | 0 | 5/5 | Linux Foundation Certified System Administrator |
+| `kcna` | multiple-choice | 90m | 0 | 200 | 4/4 | Kubernetes and Cloud Native Associate |
+| `kcsa` | multiple-choice | 90m | 0 | 200 | 6/6 | Kubernetes and Cloud Native Security Associate |
+| `cka` | hands-on | 120m | 79 | 0 | 5/5 | Certified Kubernetes Administrator |
+| `ckad` | hands-on | 120m | 49 | 0 | 5/5 | Certified Kubernetes Application Developer |
+| `cks` | hands-on | 120m | 38 | 0 | 6/6 | Certified Kubernetes Security Specialist |
+| `ckne` | hands-on | 120m | 50 | 0 | 5/5 | Certified Kubernetes Network Engineer |
+| `lfcs` | hands-on | 120m | 39 | 0 | 5/5 | Linux Foundation Certified System Administrator |
+<!-- /gen -->
 
 - `sev exam <exam>` shows domain weights and progress.
 - `sev mock <exam>` draws a domain-weighted sitting (60 questions for `kcna`/`kcsa`; a playlist filling 90% of the clock for hands-on exams). Pass `--short` to prefer `<= 15m` scenarios while preserving domain weights, `--warm` to reuse a single warm `kind` cluster across compatible scenarios, and use `sev mock next` to advance; cluster and scenario startup time is credited back to the mock clock.
@@ -120,7 +122,7 @@ Linux scenario containers run as non-root with all capabilities dropped, `no-new
 
 Every pull request and push to `main` is verified in [GitHub Actions](https://github.com/thiha-min-thant/sevzero/actions/workflows/ci.yml):
 
-- **End-to-end scenarios:** `sev validate` runs affected scenarios (or all 136 when shared code changes) through `start -> check fails -> solution -> check passes -> stop` across Linux containers and live kind clusters.
+- **End-to-end scenarios:** `sev validate` runs affected scenarios (or all scenarios when shared code changes) through `start -> check fails -> solution -> check passes -> stop` across Linux containers and live kind clusters.
 - **Offline grader suites:** 49 `check.sh` regression suites under `hack/offline-checks/` test edge cases and anti-cheat paths.
 - **Go tests and security:** `go vet`, `go test -race` (including live Docker daemon sandbox verification), and `govulncheck`.
 - **Static analysis and supply chain:** `shellcheck`, `hadolint`, JSON schema validation, reproducible Cilium add-on rendering, and weekly [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/thiha-min-thant/sevzero) checks.
@@ -128,7 +130,7 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — system architecture, execution flow, and release milestones
-- [docs/scenarios.md](docs/scenarios.md) — full 136-scenario catalog and shared Kubernetes add-ons
+- [docs/scenarios.md](docs/scenarios.md) — full scenario catalog and shared Kubernetes add-ons
 - [docs/exam-coverage.md](docs/exam-coverage.md) — Kubestronaut and LFCS curriculum mapping and runtime boundaries
 - [docs/chaos-engineering.md](docs/chaos-engineering.md) — chaos injector architecture and sandbox compatibility
 - [spec/scenario-format.md](spec/scenario-format.md) — scenario directory contract, types, and scripts

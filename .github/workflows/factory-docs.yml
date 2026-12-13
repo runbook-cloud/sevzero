@@ -1,0 +1,130 @@
+name: factory-docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'spec/**'
+      - 'Makefile'
+      - '.github/workflows/**'
+      - 'scenarios/**'
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      since_sha:
+        description: "Optional base commit SHA to audit from (defaults to last 7 days)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: factory-docs
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  docs:
+    name: factory docs sync
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 50
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Check for existing open factory:docs PR
+        id: check_open
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          open_count=$(gh pr list --label factory:docs --state open --json number --jq 'length')
+          echo "open_count=$open_count" >>"$GITHUB_OUTPUT"
+          if [ "${open_count:-0}" -gt 0 ]; then
+            echo "An open factory:docs PR already exists; skipping to keep at most one open draft PR."
+          fi
+
+      - name: Gather merged changes and CLI help
+        if: steps.check_open.outputs.open_count == '0'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before || '' }}
+          SINCE_SHA: ${{ inputs.since_sha || '' }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          evidence_dir="$RUNNER_TEMP/docs-evidence"
+          mkdir -p "$evidence_dir"
+
+          {
+            printf 'event_name=%s\n' "$EVENT_NAME"
+            printf 'head_sha=%s\n' "$HEAD_SHA"
+            printf 'generated_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >"$evidence_dir/trigger.txt"
+
+          if [ -n "$SINCE_SHA" ] && git cat-file -e "${SINCE_SHA}^{commit}" 2>/dev/null; then
+            range="${SINCE_SHA}..HEAD"
+          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            range="${BEFORE_SHA}..HEAD"
+          else
+            range=""
+          fi
+
+          if [ -n "$range" ]; then
+            git log --stat "$range" >"$evidence_dir/commits.txt"
+            git diff --stat "$range" >"$evidence_dir/diff-stat.txt"
+          else
+            git log --since='7 days ago' --stat >"$evidence_dir/commits.txt"
+            git log --since='7 days ago' --name-status --oneline >"$evidence_dir/diff-stat.txt"
+          fi
+
+          go build -o bin/sev ./cmd/sev
+          ./bin/sev --help >"$evidence_dir/cli-help.txt" 2>&1 || true
+
+      - name: Create docs sync branch
+        if: steps.check_open.outputs.open_count == '0'
+        run: |
+          branch="factory/docs-$(date -u +%Y-%m-%d)"
+          git checkout -B "$branch"
+
+      - name: Run factory docs agent
+        if: steps.check_open.outputs.open_count == '0'
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          allow_fork_prs: false
+          show_full_output: false
+          prompt: |
+            Read `.factory/prompts/docs.md` for your full instructions and allowlist.
+            Inspect the merged changes and CLI help gathered in `${{ runner.temp }}/docs-evidence/`.
+            Run `make docs` to update any generated documentation regions first, then fix factual prose drift citing the commit SHA for every fix.
+            Only modify allowlisted `*.md` files outside `.github/`, `scenarios/`, and `.factory/prompts/`, and NEVER edit `CHANGELOG.md`, `SECURITY.md`, `GOVERNANCE.md`, or `docs/openssf-evidence.md`.
+            Open at most one draft PR labelled `factory:docs`. Never merge, approve, or mark a PR ready.
+          claude_args: >-
+            --max-turns 30
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(make docs:*),Bash(make docs-check:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(cat:*)"
+            --disallowedTools "Bash(gh pr merge:*),Bash(gh pr ready:*),Bash(gh pr review:*),Bash(gh issue edit:*),Bash(git push --force:*),Bash(git push -f:*)"
+
+      - name: Enforce docs guardrails
+        if: steps.check_open.outputs.open_count == '0'
+        run: |
+          go run ./hack/tools/factoryguard docs origin/main
+          go run ./hack/tools/docsgen --check

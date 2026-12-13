@@ -32,6 +32,16 @@ func TestRunCreatesAllLabels(t *testing.T) {
 	if !slices.Equal(calls[0], wantFirst) {
 		t.Fatalf("first call = %v, want %v", calls[0], wantFirst)
 	}
+	foundDocs := false
+	for _, c := range calls {
+		if len(c) >= 4 && c[3] == "factory:docs" {
+			foundDocs = true
+			break
+		}
+	}
+	if !foundDocs {
+		t.Fatalf("expected factory:docs label in calls: %v", calls)
+	}
 }
 
 func TestRunPropagatesError(t *testing.T) {
