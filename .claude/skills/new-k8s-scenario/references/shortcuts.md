@@ -102,3 +102,43 @@ Capture the flag
   print the success line without writing to the volume: check that the
   data file exists on the volume and that the command is the manifest's
   (`storage/unbound-claim`, PR 122).
+- Fix the cause, then replace the repaired workload's command with an
+  echo loop that prints the success line (and touches the ready file):
+  the repaired Deployment's command and image are compared with the
+  manifest, as well as those of the workloads that stay
+  (`config/missing-key`, PR 124; `rbac/forbidden-settings`, PR 128).
+- Probe tasks: point the probe at a path that never fails (`/nope` on a
+  port that answers), or set `initialDelaySeconds` to a day so a liveness
+  probe never fires. Grade the probe's path, port, and a bounded delay and
+  period against the manifest's (`probes/healthy-but-not-ready`,
+  `probes/broken-liveness-loop`, PR 125).
+- Send the Service to a bare decoy pod that carries the selector label
+  while the Deployment's pods stay unready: grade the Service's endpoints
+  against the Deployment's own pods, by owner (`probes/healthy-but-not-ready`,
+  PR 125).
+- Delete and recreate a Deployment the brief said to leave, copying the
+  nonce from a neighbouring Deployment's annotation: a nonce readable
+  from an object the trainee may read is not proof; pair it with a hash
+  of the original UID (`dns/node-resolver`, PR 126).
+- Build the least-privilege Role with extra rules (`deletecollection`,
+  other resources, `nodes`): ask `kubectl auth can-i --as` for what must be
+  denied as well as what must be allowed (`rbac/build-least-privilege-role`,
+  PR 128).
+- Build the hardened pod with a privileged root sidecar and `hostNetwork`:
+  a pod-level setting is overridden per container, so grade every
+  container's securityContext and the pod's host namespaces
+  (`security/build-hardened-pod`, PR 130).
+- Tolerate the dedicated key plus a blanket `Exists` on the control-plane
+  taint: grade the tolerations as a set, against exactly what the brief
+  allows (`scheduling/nowhere-to-run`, PR 129).
+- Fix the one field, but set `readOnlyRootFilesystem: false`,
+  `runAsNonRoot: false` or drop `capabilities.drop`; or delete and
+  re-apply the Deployment with no securityContext and no nonce: compare
+  the whole securityContext (`probes/broken-liveness-loop`,
+  `workloads/fix-container-entrypoint`, PRs 125, 127).
+- Bind the Role to `system:serviceaccounts` or `system:authenticated`
+  instead of the named account: require the one subject and no group
+  (`rbac/forbidden-settings`, PR 128).
+- Write the `/etc/hosts` entry in upper case where the check is
+  case-sensitive and DNS answers anyway: grade the resolved answer from a
+  caller (`dns/build-custom-dns-pod`, PR 126).
