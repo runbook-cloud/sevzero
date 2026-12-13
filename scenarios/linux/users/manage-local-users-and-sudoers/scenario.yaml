@@ -1,0 +1,40 @@
+spec_version: 1
+id: linux/users/manage-local-users-and-sudoers
+title: Manage local users, setgid directory, and scoped sudoers policy
+description: |
+  Ledger runs the `phoenix-api.service` unit on this host and needs a dedicated
+  operator account with a shared operations directory and tightly scoped sudo
+  access.
+
+  Configure the local account, shared directory, and sudoers drop-in:
+
+  1. Create a local group named `ledger-ops`.
+  2. Create a local user named `wren-ops` with login shell `/bin/bash`,
+     supplementary group `ledger-ops`, and a locked password.
+  3. Create `/srv/ledger-ops` owned by `root:ledger-ops` with permissions
+     `2770` (setgid enabled so new files inherit the `ledger-ops` group).
+  4. Create `/etc/sudoers.d/ledger-ops` (owned by `root:root`, mode `0440`,
+     validated with `visudo -cf /etc/sudoers.d/ledger-ops`) granting `wren-ops`
+     passwordless (`NOPASSWD`) sudo access ONLY to
+     `/usr/bin/systemctl status phoenix-api` — no `ALL` commands and no
+     wildcard shells or arguments.
+  5. Leave `phoenix-api.service` running and `/etc/ledger/phoenix-api.env`
+     intact.
+track: linux
+topic: users
+level: intermediate
+time_limit: 15m
+type: task
+runtime: vm
+vm:
+  cpus: 2
+  memory: 2GiB
+  disk: 10GiB
+privileges:
+  - root
+hints:
+  - "Create the group and user with `groupadd ledger-ops`, `useradd -m -s /bin/bash -G ledger-ops wren-ops`, and lock the password with `passwd -l wren-ops`."
+  - "Create `/srv/ledger-ops`, set ownership with `chown root:ledger-ops /srv/ledger-ops`, and apply setgid permissions with `chmod 2770 /srv/ledger-ops`."
+  - "Write `wren-ops ALL=(root) NOPASSWD: /usr/bin/systemctl status phoenix-api` to `/etc/sudoers.d/ledger-ops`, set `chmod 0440`, validate with `visudo -cf /etc/sudoers.d/ledger-ops`, and test with `su -s /bin/bash wren-ops -c 'sudo -n /usr/bin/systemctl status phoenix-api'`."
+exams:
+  - lfcs/users-and-groups
