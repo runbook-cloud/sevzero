@@ -1,0 +1,144 @@
+version: 1
+checks:
+  - name: collateral-api-deploy-untouched
+    kind: command
+    command: |
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/api-deploy-uid-hash}' 2>/dev/null || true)
+      deploy_line=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}{"|"}{.metadata.generation}{"|"}{.spec.replicas}' 2>/dev/null || true)
+      IFS='|' read -r deploy_uid deploy_gen deploy_reps <<EOT
+      $deploy_line
+      EOT
+      [ -n "$want_hash" ] && [ -n "$deploy_uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:%s' "$deploy_uid" "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:%s' "$deploy_uid" "$SEV_NONCE" | shasum -a 256)
+      fi
+      got_hash="${digest%% *}"
+      [ "$got_hash" = "$want_hash" ] && [ "$deploy_gen" = "1" ] && [ "$deploy_reps" = "1" ]
+    message: "Deployment phoenix-api in ledger was modified or recreated; leave it untouched"
+
+  - name: collateral-api-svc-untouched
+    kind: command
+    command: |
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/api-svc-uid-hash}' 2>/dev/null || true)
+      svc_line=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.metadata.uid}{"|"}{.spec.type}{"|"}{.spec.clusterIP}{"|"}{.spec.ports[0].port}' 2>/dev/null || true)
+      IFS='|' read -r svc_uid svc_type api_svc_ip svc_port <<EOT
+      $svc_line
+      EOT
+      [ -n "$want_hash" ] && [ -n "$svc_uid" ] && [ -n "$api_svc_ip" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:%s' "$svc_uid" "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:%s' "$svc_uid" "$SEV_NONCE" | shasum -a 256)
+      fi
+      got_hash="${digest%% *}"
+      [ "$got_hash" = "$want_hash" ] && [ "$svc_type" = "ClusterIP" ] && [ "$svc_port" = "8080" ]
+    message: "Service phoenix-api in ledger was modified or recreated; leave it untouched"
+
+  - name: kube-dns-cluster-ip
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n kube-system get svc kube-dns -o json"
+    path: "spec.clusterIP"
+    not_empty: true
+    message: "Service kube-dns in kube-system is missing or has no ClusterIP"
+
+  - name: pod-exists
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get pod phoenix-resolver >/dev/null 2>&1"
+    message: "Pod phoenix-resolver does not exist in namespace ledger"
+
+  - name: pod-not-terminating
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{.metadata.deletionTimestamp}'"
+    equals: ""
+    message: "Pod phoenix-resolver is terminating; wait for a fresh Running pod"
+
+  - name: pod-running
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o json"
+    path: "status.phase"
+    equals: "Running"
+    message: "Pod phoenix-resolver is not Running"
+
+  - name: pod-ready
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}'"
+    equals: "True"
+    message: "Pod phoenix-resolver is not Ready"
+
+  - name: pod-dns-policy-none
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o json"
+    path: "spec.dnsPolicy"
+    equals: "None"
+    message: "Pod phoenix-resolver must set dnsPolicy to None"
+
+  - name: pod-dns-nameservers
+    kind: command
+    command: |
+      kube_dns_ip=$(kubectl --request-timeout=20s -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
+      [ -n "$kube_dns_ip" ] || exit 1
+      nameservers=$(kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{range .spec.dnsConfig.nameservers[*]}{@}{"\n"}{end}' 2>/dev/null || true)
+      printf '%s\n' "$nameservers" | grep -Fx "$kube_dns_ip" >/dev/null
+    message: "Pod phoenix-resolver dnsConfig.nameservers does not include kube-dns ClusterIP"
+
+  - name: pod-dns-searches
+    kind: command
+    command: |
+      searches=$(kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{range .spec.dnsConfig.searches[*]}{@}{"\n"}{end}' 2>/dev/null || true)
+      printf '%s\n' "$searches" | grep -Fx 'ledger.svc.cluster.local' >/dev/null
+    message: "Pod phoenix-resolver dnsConfig.searches does not include ledger.svc.cluster.local"
+
+  - name: pod-dns-ndots
+    kind: command
+    command: |
+      options=$(kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{range .spec.dnsConfig.options[*]}{.name}={.value}{"\n"}{end}' 2>/dev/null || true)
+      printf '%s\n' "$options" | grep -Fx 'ndots=2' >/dev/null
+    message: "Pod phoenix-resolver dnsConfig.options does not set name: ndots, value: \"2\""
+
+  - name: pod-no-host-aliases
+    kind: command
+    command: |
+      host_aliases=$(kubectl --request-timeout=20s -n ledger get pod phoenix-resolver -o jsonpath='{.spec.hostAliases}' 2>/dev/null || true)
+      [ -z "$host_aliases" ] || [ "$host_aliases" = "[]" ]
+    message: "Pod phoenix-resolver defines hostAliases; resolve phoenix-api through DNS instead"
+
+  - name: resolv-conf-nameserver
+    kind: command
+    command: |
+      kube_dns_ip=$(kubectl --request-timeout=20s -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
+      [ -n "$kube_dns_ip" ] || exit 1
+      resolv=$(kubectl --request-timeout=20s -n ledger exec phoenix-resolver -- cat /etc/resolv.conf 2>/dev/null || true)
+      [ -n "$resolv" ] && printf '%s\n' "$resolv" | grep -E "^nameserver[[:space:]]+$kube_dns_ip([[:space:]]|$)" >/dev/null
+    message: "/etc/resolv.conf in phoenix-resolver does not list kube-dns as nameserver"
+
+  - name: resolv-conf-search
+    kind: command
+    command: |
+      resolv=$(kubectl --request-timeout=20s -n ledger exec phoenix-resolver -- cat /etc/resolv.conf 2>/dev/null || true)
+      [ -n "$resolv" ] && printf '%s\n' "$resolv" | awk '/^search[[:space:]]/ { for (i=2; i<=NF; i++) if ($i == "ledger.svc.cluster.local") found=1 } END { exit (found ? 0 : 1) }'
+    message: "/etc/resolv.conf in phoenix-resolver does not include search domain ledger.svc.cluster.local"
+
+  - name: resolv-conf-ndots
+    kind: command
+    command: |
+      resolv=$(kubectl --request-timeout=20s -n ledger exec phoenix-resolver -- cat /etc/resolv.conf 2>/dev/null || true)
+      [ -n "$resolv" ] && printf '%s\n' "$resolv" | awk '/^options[[:space:]]/ { for (i=2; i<=NF; i++) if ($i == "ndots:2") found=1 } END { exit (found ? 0 : 1) }'
+    message: "/etc/resolv.conf in phoenix-resolver does not include 'options ndots:2'"
+
+  - name: etc-hosts-no-phoenix-api
+    kind: command
+    command: |
+      hosts_content=$(kubectl --request-timeout=20s -n ledger exec phoenix-resolver -- cat /etc/hosts 2>/dev/null || true)
+      ! printf '%s\n' "$hosts_content" | grep -E '(^|[[:space:]])phoenix-api([[:space:]]|$)' >/dev/null
+    message: "/etc/hosts in phoenix-resolver contains a manual phoenix-api entry; use DNS resolution"
+
+  - name: live-dns-resolution
+    kind: command
+    command: |
+      api_svc_ip=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.clusterIP}' 2>/dev/null || true)
+      [ -n "$api_svc_ip" ] || exit 1
+      resolved=$(kubectl --request-timeout=20s -n ledger exec phoenix-resolver -- sh -c 'getent hosts phoenix-api 2>/dev/null || nslookup phoenix-api 2>/dev/null' 2>/dev/null || true)
+      printf '%s\n' "$resolved" | grep -F "$api_svc_ip" >/dev/null
+    message: "live DNS lookup of short name 'phoenix-api' inside phoenix-resolver did not return Service ClusterIP"
