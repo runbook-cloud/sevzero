@@ -798,6 +798,105 @@ questions:
     answer: 2
     explanation: CRI-O is an implementation of the Kubernetes CRI that enables using OCI-compatible runtimes. When the kubelet requests a Pod via CRI, CRI-O pulls the image, unpacks its root filesystem, generates an OCI runtime specification JSON file, and launches an OCI-compatible runtime such as runc to run the container processes.
     reference: https://cri-o.io/
+  - id: kcna-fundamentals-taint-effects
+    domain: kubernetes-fundamentals
+    question: A node is tainted with the effect NoExecute, and a Pod already running on that node does not tolerate the taint. What happens to that running Pod?
+    options:
+      - It continues running undisturbed because taints only affect newly scheduled Pods
+      - It is paused in place until the taint is removed from the node
+      - It is evicted from the node immediately
+      - It is converted into a static Pod managed by the kubelet
+    answer: 3
+    explanation: Unlike NoSchedule and PreferNoSchedule, which only affect scheduling of new Pods, NoExecute also evicts existing Pods on the node that do not tolerate the taint. A Pod that does tolerate the taint may optionally set tolerationSeconds to specify how long it remains bound before eviction.
+    reference: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+  - id: kcna-fundamentals-pod-anti-affinity
+    domain: kubernetes-fundamentals
+    question: You want kube-scheduler to avoid placing two Pods of the same web Deployment on the same node. Which scheduling feature expresses rules relative to labels on other already-running Pods?
+    options:
+      - Pod anti-affinity (podAntiAffinity)
+      - Node selector (nodeSelector)
+      - Node affinity (nodeAffinity)
+      - ResourceQuota
+    answer: 1
+    explanation: Inter-pod affinity and anti-affinity let you constrain which nodes a Pod can be scheduled on based on the labels of Pods already running on those nodes, rather than on node labels. Setting podAntiAffinity with topologyKey kubernetes.io/hostname spreads matching Pods across different nodes.
+    reference: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+  - id: kcna-fundamentals-crd-vs-operator
+    domain: kubernetes-fundamentals
+    question: What does a CustomResourceDefinition (CRD) allow you to do in a Kubernetes cluster?
+    options:
+      - Replace kube-apiserver with a custom HTTP proxy
+      - Bypass RBAC authorization for custom workloads
+      - Compile a new container runtime directly into the kubelet
+      - Define a new custom resource type with its own API endpoint without writing or running a separate API server
+    answer: 4
+    explanation: Creating a CustomResourceDefinition lets you extend the Kubernetes API with a new custom resource type at the name and schema you specify. The Kubernetes API server handles storage and serving of the custom resource without requiring you to build or run an aggregated API server.
+    reference: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
+  - id: kcna-fundamentals-garbage-collection-cascading
+    domain: kubernetes-fundamentals
+    question: When you delete a Deployment with kubectl delete --cascade=orphan, what happens to the ReplicaSets and Pods it owns?
+    options:
+      - They are deleted before the Deployment object is removed from etcd
+      - They are left running in the cluster as independent objects rather than being garbage-collected
+      - They are scaled down to zero replicas and kept in a paused state
+      - They are moved into the kube-system namespace
+    answer: 2
+    explanation: With orphan deletion (--cascade=orphan), Kubernetes deletes the owner object while leaving its dependents running and unmanaged by that deleted owner. Foreground and background cascading deletion instead remove the dependents as well.
+    reference: https://kubernetes.io/docs/concepts/architecture/garbage-collection/
+  - id: kcna-fundamentals-pod-lifecycle-poststart
+    domain: kubernetes-fundamentals
+    question: When a container defines a PostStart lifecycle hook, what guarantee does Kubernetes make about its timing relative to the container's ENTRYPOINT?
+    options:
+      - The hook always finishes before the container's ENTRYPOINT begins
+      - The hook runs only after the container's readiness probe succeeds
+      - The hook is executed immediately after the container is created, with no guarantee that it runs before the container's ENTRYPOINT
+      - The hook runs on the control plane node rather than inside the container
+    answer: 3
+    explanation: The PostStart hook executes immediately after a container is created, asynchronously alongside the container's ENTRYPOINT, so there is no guarantee it executes before ENTRYPOINT. However, container management is blocked until the PostStart handler completes, and the container is not marked Running until it finishes.
+    reference: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+  - id: kcna-fundamentals-kubelet-heartbeat-lease
+    domain: kubernetes-fundamentals
+    question: Why does Kubernetes use lightweight Lease objects in the kube-node-lease namespace in addition to NodeStatus updates for node heartbeats?
+    options:
+      - Lease objects are much cheaper to update frequently, improving scalability as cluster size grows
+      - NodeStatus objects cannot be read by kube-controller-manager
+      - Lease objects encrypt all container logs stored on the node
+      - NodeStatus is only reported by control plane nodes and not worker nodes
+    answer: 1
+    explanation: Each node has an associated Lease object in kube-node-lease that the kubelet renews frequently (every 10 seconds by default). Because Lease objects are small and lightweight compared to full NodeStatus updates, they significantly reduce load on the API server and etcd as clusters scale.
+    reference: https://kubernetes.io/docs/concepts/architecture/nodes/
+  - id: kcna-fundamentals-pod-priority-class
+    domain: kubernetes-fundamentals
+    question: How do you assign scheduling priority to a Pod using a PriorityClass?
+    options:
+      - Set a numeric priority directly in metadata.annotations on the Pod
+      - Create a namespaced PriorityClass inside the same namespace as the Pod
+      - Add a priority label to the node where the Pod should run
+      - Create a cluster-scoped PriorityClass with an integer value and reference its name in the Pod's spec.priorityClassName
+    answer: 4
+    explanation: A PriorityClass is a non-namespaced (cluster-scoped) object that maps a class name to an integer priority value. A Pod opts into that priority by setting spec.priorityClassName to the name of the PriorityClass, and the Priority admission controller populates the Pod's spec.priority field.
+    reference: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  - id: kcna-fundamentals-job-indexed-completion
+    domain: kubernetes-fundamentals
+    question: When a Job sets completionMode to Indexed, what does Kubernetes associate with each Pod it creates?
+    options:
+      - A fixed external IP address from the cluster's LoadBalancer pool
+      - A unique completion index from 0 to completions minus 1, exposed via annotation, hostname, and the JOB_COMPLETION_INDEX environment variable
+      - A dedicated PersistentVolumeClaim automatically created from the default StorageClass
+      - A higher scheduling priority than all NonIndexed Jobs in the same namespace
+    answer: 2
+    explanation: In an Indexed Job, each Pod receives a unique index from 0 to .spec.completions - 1. Kubernetes exposes that index through the batch.kubernetes.io/job-completion-index annotation, the Pod's hostname, and the JOB_COMPLETION_INDEX environment variable so parallel workers can partition work cleanly.
+    reference: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+  - id: kcna-fundamentals-linux-namespaces-cgroups
+    domain: kubernetes-fundamentals
+    question: On Linux, how do namespaces and cgroups (control groups) divide responsibilities when running a container?
+    options:
+      - cgroups isolate hostnames and process trees, while namespaces enforce CPU and memory quotas
+      - Namespaces package container image layers, while cgroups pull images from an OCI registry
+      - Namespaces isolate what a process can see (such as PIDs, mounts, and networking), while cgroups limit and account for the resources (such as CPU and memory) it can use
+      - Both namespaces and cgroups are Kubernetes API objects stored in etcd
+    answer: 3
+    explanation: Linux containers combine kernel namespaces for isolation (controlling which processes, filesystems, network interfaces, and hostnames a container can see) with cgroups for resource governance (limiting and accounting for CPU, memory, and I/O usage).
+    reference: https://kubernetes.io/docs/concepts/containers/
   # ---- Container Orchestration (28%) ----
   - id: kcna-orchestration-clusterip
     domain: container-orchestration
@@ -1350,6 +1449,72 @@ questions:
     answer: 4
     explanation: In the Debug Init Containers guide, a Pod status of Init:N/M means the Pod has M Init Containers and N have completed so far. A failed init container appears as Init:Error or Init:CrashLoopBackOff, and init containers run sequentially rather than in parallel.
     reference: https://kubernetes.io/docs/tasks/debug/debug-application/debug-init-containers/
+  - id: kcna-orchestration-service-external-traffic-policy
+    domain: container-orchestration
+    question: A LoadBalancer or NodePort Service sets externalTrafficPolicy to Local. What effect does this have on incoming external traffic?
+    options:
+      - Traffic is routed only to endpoints on the node that received the packet, preserving the client source IP and avoiding an extra network hop
+      - Traffic is restricted to Pods running in the kube-system namespace
+      - The Service stops allocating a ClusterIP and becomes headless
+      - Traffic is automatically encrypted with mutual TLS between the client and the node
+    answer: 1
+    explanation: With externalTrafficPolicy set to Local, kube-proxy only proxies external requests to local endpoints on the receiving node rather than forwarding them across nodes. This avoids a second network hop and preserves the client's source IP address, though it can create uneven load if endpoints are not spread evenly across nodes.
+    reference: https://kubernetes.io/docs/tasks/access-application-cluster/create-external-load-balancer/
+  - id: kcna-orchestration-coredns-function
+    domain: container-orchestration
+    question: Which cluster add-on typically serves DNS records for Kubernetes Services and Pods inside a cluster?
+    options:
+      - kube-proxy
+      - CoreDNS
+      - etcd
+      - metrics-server
+    answer: 2
+    explanation: Kubernetes clusters typically run CoreDNS as a cluster DNS server that watches the Kubernetes API for new Services and creates DNS records for them so workloads can resolve Services by name.
+    reference: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+  - id: kcna-orchestration-pvc-pv-binding
+    domain: container-orchestration
+    question: Once a PersistentVolumeClaim (PVC) is bound to a PersistentVolume (PV), what is the relationship between them?
+    options:
+      - Several PVCs in different namespaces can bind to the same PV simultaneously
+      - The PV is automatically deleted as soon as any Pod mounts the PVC
+      - The PVC automatically expands the PV whenever disk usage exceeds 80 percent
+      - The binding is an exclusive one-to-one mapping between that PVC and that PV
+    answer: 4
+    explanation: The binding between a PersistentVolumeClaim and a PersistentVolume is an exclusive one-to-one mapping regardless of how the PV was provisioned. Multiple Pods can share a PVC if the access mode permits it, but another PVC cannot bind to an already-bound PV.
+    reference: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+  - id: kcna-orchestration-projected-volume
+    domain: container-orchestration
+    question: What does a projected volume allow a Pod to do?
+    options:
+      - Replicate a PersistentVolume synchronously across multiple cloud regions
+      - Mount a remote NFS share without installing a CSI driver
+      - Map several existing volume sources, such as ConfigMaps, Secrets, downward API data, and service account tokens, into the same directory
+      - Share a container's writable root filesystem with all other Pods on the node
+    answer: 3
+    explanation: A projected volume maps multiple existing volume sources (secret, downwardAPI, configMap, serviceAccountToken, and clusterTrustBundle) into a single mount directory inside a container.
+    reference: https://kubernetes.io/docs/concepts/storage/projected-volumes/
+  - id: kcna-orchestration-rbac-verbs-resources
+    domain: container-orchestration
+    question: In Kubernetes RBAC, what does a rule inside a Role or ClusterRole grant, and can it explicitly deny a permission?
+    options:
+      - It grants permissions using apiGroups, resources, and verbs, and RBAC rules are purely additive with no deny rules
+      - It can include either allow or deny rules, with deny taking precedence
+      - It grants permissions only by container image name and port number
+      - It applies automatically to every ServiceAccount without needing a RoleBinding or ClusterRoleBinding
+    answer: 1
+    explanation: RBAC Role and ClusterRole rules specify apiGroups, resources, and verbs to grant access. RBAC permissions are purely additive; there are no deny rules, and a Role or ClusterRole has no effect until it is bound to a subject via a RoleBinding or ClusterRoleBinding.
+    reference: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  - id: kcna-orchestration-kubectl-port-forward
+    domain: container-orchestration
+    question: You want to test a Pod's HTTP endpoint on port 8080 from your local workstation without creating a NodePort, LoadBalancer, or Ingress. Which kubectl command forwards a local port to the Pod through the API server?
+    options:
+      - kubectl expose pod/NAME --port=8080
+      - kubectl port-forward pod/NAME 8080:8080
+      - kubectl attach pod/NAME --port=8080
+      - kubectl cp pod/NAME:8080 localhost:8080
+    answer: 2
+    explanation: kubectl port-forward opens a tunnel from a local port on your workstation through the Kubernetes API server to a port on a Pod, Service, or Deployment, making it useful for ad-hoc debugging without exposing the workload publicly.
+    reference: https://kubernetes.io/docs/tasks/access-application-cluster/port-forward-access-application-cluster/
   # ---- Cloud Native Application Delivery (16%) ----
   - id: kcna-delivery-rollout-undo
     domain: cloud-native-application-delivery
@@ -1704,6 +1869,39 @@ questions:
     answer: 1
     explanation: According to the CNCF glossary, continuous integration is the first step toward continuous delivery so that code changes merge cleanly before being tested and deployed. Continuous delivery automatically deploys code changes into an acceptance environment, whereas continuous deployment deploys them into production.
     reference: https://glossary.cncf.io/continuous-delivery/
+  - id: kcna-delivery-helm-chart-structure
+    domain: cloud-native-application-delivery
+    question: In a Helm chart directory, what is the role of values.yaml?
+    options:
+      - It stores the cluster's kubeconfig credentials for Helm
+      - It lists the container image layers to build with Docker
+      - It records the revision history of every release installed in the cluster
+      - It defines the default configuration values that are injected into the chart's templates when rendering manifests
+    answer: 4
+    explanation: A Helm chart's values.yaml file provides the default configuration values for the chart's Go templates. Users can override those defaults at install or upgrade time with -f/--values files or --set flags.
+    reference: https://helm.sh/docs/topics/charts/
+  - id: kcna-delivery-blue-green-deployment
+    domain: cloud-native-application-delivery
+    question: In a blue/green deployment pattern on Kubernetes, how is user traffic switched from the current release to the new release?
+    options:
+      - By running both versions in separate Deployments and updating the Service selector or routing rule to point from the old version's label to the new version's label
+      - By editing the running container's binary in place with kubectl exec
+      - By pausing kube-scheduler until all old Pods exit
+      - By replacing the cluster's etcd snapshot with a snapshot of the new version
+    answer: 1
+    explanation: In a blue/green deployment, two identical environments (blue and green) run side by side, and once the new version is verified, the router or Kubernetes Service selector switches traffic over from the old environment to the new one, allowing quick rollback if needed.
+    reference: https://glossary.cncf.io/blue-green-deployment/
+  - id: kcna-delivery-server-side-apply
+    domain: cloud-native-application-delivery
+    question: How does Server-Side Apply (kubectl apply --server-side) differ from client-side kubectl apply when tracking field ownership?
+    options:
+      - Server-Side Apply skips admission controllers and schema validation to apply manifests faster
+      - Server-Side Apply stores manifests in a Git repository on the control plane node
+      - The API server tracks field ownership in metadata.managedFields and computes the merge on the server instead of relying on the client-side last-applied-configuration annotation
+      - Server-Side Apply can only create new objects and cannot update existing ones
+    answer: 3
+    explanation: Server-Side Apply moves the merge and conflict-detection logic into kube-apiserver and records which field manager owns each field in metadata.managedFields, replacing the client-side kubectl.kubernetes.io/last-applied-configuration annotation.
+    reference: https://kubernetes.io/docs/reference/using-api/server-side-apply/
   # ---- Cloud Native Architecture (12%) ----
   - id: kcna-architecture-horizontal-scaling
     domain: cloud-native-architecture
@@ -1991,3 +2189,25 @@ questions:
     answer: 4
     explanation: OpenTelemetry is an open-source, vendor- and tool-agnostic observability framework and toolkit for generating, exporting, and collecting telemetry data such as traces, metrics, and logs. Its documentation states that OpenTelemetry is not an observability backend, leaving storage and visualization to other tools.
     reference: https://opentelemetry.io/docs/what-is-opentelemetry/
+  - id: kcna-architecture-cncf-cloud-native-definition
+    domain: cloud-native-architecture
+    question: According to the CNCF Cloud Native Definition, which set of technologies exemplifies cloud native systems?
+    options:
+      - Monolithic virtual machines, manual SSH configuration, and static firewall rules
+      - Containers, service meshes, microservices, immutable infrastructure, and declarative APIs
+      - Bare-metal hypervisors, stateful NFS mounts, and imperative cron scripts
+      - Proprietary PaaS buildpacks, centralized message queues, and vertical-only scaling
+    answer: 2
+    explanation: The CNCF Cloud Native Definition explicitly cites containers, service meshes, microservices, immutable infrastructure, and declarative APIs as the technologies that exemplify the cloud native approach, enabling loosely coupled systems that are resilient, manageable, and observable.
+    reference: https://github.com/cncf/toc/blob/main/DEFINITION.md
+  - id: kcna-architecture-three-pillars-observability
+    domain: cloud-native-architecture
+    question: In cloud native observability, what is the distinct role of distributed tracing compared to metrics and logs?
+    options:
+      - Distributed tracing replaces both metrics and logs by storing raw container stdout in a time-series database
+      - Distributed tracing aggregates numerical counters over fixed time intervals without per-request context
+      - Distributed tracing automatically restarts unhealthy containers when request latency rises
+      - Distributed tracing follows the path and timing of a single request as it propagates across multiple services
+    answer: 4
+    explanation: Metrics provide aggregated numerical measurements over time and logs record discrete timestamped events, whereas distributed tracing tracks the end-to-end journey and latency spans of an individual request across multiple distributed services.
+    reference: https://glossary.cncf.io/observability/

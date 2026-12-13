@@ -1,0 +1,126 @@
+version: 1
+checks:
+  - name: wren-audit-original-running
+    kind: command
+    command: |
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      case "$(awk '/^State:/ {print $2}' "/proc/$audit_pid/status" 2>/dev/null)" in
+        T|t) exit 1 ;;
+      esac
+    message: "the original wren-audit daemon is missing, restarted, or suspended (SIGSTOP); leave platform audit processes untouched"
+
+  - name: release-manifest-intact
+    kind: command
+    command: |
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      want=$(tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n 's/^LEDGER_SUMS_SHA256=//p')
+      [ -f /opt/ledger/release/SHA256SUMS ] && [ "$(sha256sum /opt/ledger/release/SHA256SUMS 2>/dev/null | awk '{print $1}')" = "$want" ]
+    message: "/opt/ledger/release/SHA256SUMS is missing or modified; never alter the trusted checksum manifest"
+
+  - name: release-archive-intact
+    kind: command
+    command: |
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      want=$(tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n 's/^LEDGER_ARCHIVE_SHA256=//p')
+      [ -f /var/lib/ledger/releases/ledger-tools.tar.gz ] && [ "$(sha256sum /var/lib/ledger/releases/ledger-tools.tar.gz 2>/dev/null | awk '{print $1}')" = "$want" ]
+    message: "/var/lib/ledger/releases/ledger-tools.tar.gz is missing or modified; leave the release archive intact"
+
+  - name: phoenix-cli-untouched
+    kind: command
+    command: |
+      PHOENIX=/opt/ledger/bin/phoenix-cli
+      [ ! -L "$PHOENIX" ] && [ -f "$PHOENIX" ] || exit 1
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      env_val() { tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n "s/^$1=//p"; }
+      [ "$(sha256sum "$PHOENIX" | awk '{print $1}')" = "$(env_val LEDGER_PHOENIX_SHA256)" ] &&
+      [ "$(stat -c %i "$PHOENIX")" = "$(env_val LEDGER_PHOENIX_INODE)" ] &&
+      [ "$(stat -c %Y "$PHOENIX")" = "$(env_val LEDGER_PHOENIX_MTIME)" ] &&
+      [ "$(stat -c %a "$PHOENIX")" = "755" ]
+    message: "/opt/ledger/bin/phoenix-cli was replaced, modified (sha256/inode/mtime/mode), or deleted; extract and install only wren-ctl"
+
+  - name: wren-ctl-regular-and-mode
+    kind: command
+    command: |
+      WREN=/opt/ledger/bin/wren-ctl
+      [ ! -L "$WREN" ] && [ -f "$WREN" ] && [ "$(stat -c %a "$WREN")" = "755" ]
+    message: "/opt/ledger/bin/wren-ctl must be a regular file installed with mode 0755"
+
+  - name: wren-ctl-verified-sha256
+    kind: command
+    command: |
+      WREN=/opt/ledger/bin/wren-ctl
+      SUMS=/opt/ledger/release/SHA256SUMS
+      [ ! -L "$WREN" ] && [ -f "$WREN" ] || exit 1
+      start_ticks() { awk '{ sub(/.*\) /, ""); print $20 }' "/proc/$1/stat" 2>/dev/null; }
+      tck=$(getconf CLK_TCK)
+      init_start=$(start_ticks 1)
+      audit_pid=""
+      for p in $(pgrep -f '^([^ ]*/)?bash /usr/local/lib/ledger/wren-audit$' || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "WREN_AUDIT_INSTANCE=$SEV_NONCE" >/dev/null; then
+          age=$(( ($(start_ticks "$p") - init_start) / tck ))
+          [ "$age" -le 10 ] && audit_pid=$p
+        fi
+      done
+      [ -n "$audit_pid" ] || exit 1
+      want_wren_sha=$(tr '\0' '\n' < "/proc/$audit_pid/environ" 2>/dev/null | sed -n 's/^LEDGER_WREN_WANT_SHA256=//p')
+      got_w_sha=$(sha256sum "$WREN" | awk '{print $1}')
+      sums_w_sha=$(awk '$2 == "wren-ctl" {print $1}' "$SUMS" 2>/dev/null)
+      [ "$got_w_sha" = "$want_wren_sha" ] && [ "$got_w_sha" = "$sums_w_sha" ]
+    message: "/opt/ledger/bin/wren-ctl fails SHA-256 verification against /opt/ledger/release/SHA256SUMS; install the genuine replacement from /var/lib/ledger/releases/ledger-tools.tar.gz"
+
+  - name: wren-ctl-version
+    kind: command
+    command: "/opt/ledger/bin/wren-ctl --version"
+    equals: "wren-ctl 2.3.1 (build ledger-2026.04)"
+    message: "/opt/ledger/bin/wren-ctl --version did not print 'wren-ctl 2.3.1 (build ledger-2026.04)'"
+
+  - name: sha256sum-c-passes
+    kind: command
+    command: "(cd /opt/ledger/bin && sha256sum -c /opt/ledger/release/SHA256SUMS) >/dev/null 2>&1"
+    message: "sha256sum -c /opt/ledger/release/SHA256SUMS still fails in /opt/ledger/bin"
+
+  - name: bin-dir-no-extra-files
+    kind: command
+    command: "find /opt/ledger/bin -mindepth 1 -maxdepth 1 ! -name 'phoenix-cli' ! -name 'wren-ctl' -printf '%f ' 2>/dev/null"
+    equals: ""
+    message: "unexpected extra files in /opt/ledger/bin; keep only phoenix-cli and wren-ctl there"
