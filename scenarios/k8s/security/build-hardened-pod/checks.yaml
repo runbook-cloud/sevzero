@@ -1,0 +1,163 @@
+version: 1
+checks:
+  - name: namespace-nonce-intact
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Namespace ledger is missing or was recreated; leave it untouched"
+
+  - name: configmap-nonce-intact
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap vault-config -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "ConfigMap vault-config in ledger was modified, recreated, or deleted; leave it untouched"
+
+  - name: configmap-mode-intact
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap vault-config -o json"
+    path: "data.mode"
+    equals: "strict"
+    message: "ConfigMap vault-config data.mode in ledger was modified; leave it untouched"
+
+  - name: configmap-region-intact
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap vault-config -o json"
+    path: "data.region"
+    equals: "eu-central-1"
+    message: "ConfigMap vault-config data.region in ledger was modified; leave it untouched"
+
+  - name: deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment ledger-vault must exist in namespace ledger with replicas=1"
+
+  - name: deploy-run-as-non-root
+    kind: command
+    command: |
+      p=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}' 2>/dev/null)
+      c=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.containers[0].securityContext.runAsNonRoot}' 2>/dev/null)
+      [ "$c" != "false" ] && { [ "$c" = "true" ] || [ "$p" = "true" ]; }
+    message: "runAsNonRoot: true must be enforced on pod or container securityContext"
+
+  - name: deploy-run-as-user
+    kind: command
+    command: |
+      p=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.securityContext.runAsUser}' 2>/dev/null)
+      c=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.containers[0].securityContext.runAsUser}' 2>/dev/null)
+      [ "${c:-$p}" = "10001" ]
+    message: "runAsUser must be 10001 on pod or container securityContext"
+
+  - name: deploy-seccomp-profile
+    kind: command
+    command: |
+      p=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.securityContext.seccompProfile.type}' 2>/dev/null)
+      c=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.containers[0].securityContext.seccompProfile.type}' 2>/dev/null)
+      [ "${c:-$p}" = "RuntimeDefault" ]
+    message: "seccompProfile.type must be RuntimeDefault on pod or container securityContext"
+
+  - name: deploy-readonly-rootfs
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o json"
+    path: "spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem"
+    equals: "true"
+    message: "readOnlyRootFilesystem: true must be set on the container securityContext"
+
+  - name: deploy-allow-privilege-escalation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o json"
+    path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation"
+    equals: "false"
+    message: "allowPrivilegeEscalation: false must be set on the container securityContext"
+
+  - name: deploy-capabilities-drop-all
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o json"
+    path: "spec.template.spec.containers[0].securityContext.capabilities.drop"
+    regex: '(?i)"all"'
+    message: "capabilities.drop must include ALL on the container securityContext"
+
+  - name: deploy-capabilities-add-empty
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.containers[0].securityContext.capabilities.add[*]}'"
+    equals: ""
+    message: "capabilities.add must be empty on the container securityContext"
+
+  - name: deploy-no-hostpath
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.template.spec.volumes[*].hostPath.path}'"
+    equals: ""
+    message: "the pod mounts a hostPath volume; use an emptyDir volume instead"
+
+  - name: deploy-tmp-emptydir
+    kind: command
+    command: |
+      tmp_vol=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{range .spec.template.spec.containers[0].volumeMounts[*]}{.mountPath}{"|"}{.name}{"|"}{.readOnly}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' '$1 == "/tmp" && $3 != "true" { print $2; exit }')
+      [ -n "$tmp_vol" ] || exit 1
+      has_emptydir=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{range .spec.template.spec.volumes[*]}{.name}{"|"}{.emptyDir}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' -v v="$tmp_vol" '$1 == v && $2 != "" { print "yes"; exit }')
+      [ "$has_emptydir" = "yes" ]
+    message: "container must have a writable volumeMount at /tmp backed by an emptyDir volume"
+
+  - name: deploy-rolled-out
+    kind: command
+    command: |
+      kubectl -n ledger rollout status deploy/ledger-vault --timeout=45s >/dev/null 2>&1 || exit 1
+      line=$(kubectl --request-timeout=20s -n ledger get deploy ledger-vault -o jsonpath='{.spec.replicas}{"|"}{.status.updatedReplicas}{"|"}{.status.readyReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.replicas}' 2>/dev/null)
+      [ "$line" = "1|1|1|1|1" ]
+    message: "Deployment ledger-vault is not 1/1 Ready (kubectl -n ledger get pods)"
+
+  - name: live-pod-proc-hardening
+    kind: command
+    command: |
+      rs=$(kubectl --request-timeout=20s -n ledger get rs -o jsonpath='{range .items[*]}{.metadata.ownerReferences[0].name}{"|"}{.spec.replicas}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' '$1 == "ledger-vault" && $2 == "1" { print $3; exit }')
+      [ -n "$rs" ] || exit 1
+      pods=$(kubectl --request-timeout=20s -n ledger get pods -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.ownerReferences[0].name}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' -v r="$rs" '$1 == "" && $2 == r { print $3 }')
+      [ "$(printf '%s\n' "$pods" | grep -c .)" -eq 1 ] || exit 1
+      facts=$(kubectl --request-timeout=20s -n ledger exec "$pods" -- sh -c 'grep -E "^(Uid|CapEff|CapBnd|NoNewPrivs|Seccomp):" /proc/1/status' 2>/dev/null)
+      [ -n "$facts" ] || exit 1
+      uid=$(printf '%s\n' "$facts" | awk '$1 == "Uid:" { print $2 }')
+      capeff=$(printf '%s\n' "$facts" | awk '$1 == "CapEff:" { print $2 }')
+      capbnd=$(printf '%s\n' "$facts" | awk '$1 == "CapBnd:" { print $2 }')
+      nnp=$(printf '%s\n' "$facts" | awk '$1 == "NoNewPrivs:" { print $2 }')
+      seccomp=$(printf '%s\n' "$facts" | awk '$1 == "Seccomp:" { print $2 }')
+      [ "$uid" = "10001" ] && [ "$capeff" = "0000000000000000" ] && [ "$capbnd" = "0000000000000000" ] && [ "$nnp" = "1" ] && [ "$seccomp" = "2" ]
+    message: "live /proc/1/status in ledger-vault pod must report Uid=10001, CapEff=0, CapBnd=0, NoNewPrivs=1, Seccomp=2"
+
+  - name: live-pod-readonly-rootfs
+    kind: command
+    command: |
+      rs=$(kubectl --request-timeout=20s -n ledger get rs -o jsonpath='{range .items[*]}{.metadata.ownerReferences[0].name}{"|"}{.spec.replicas}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' '$1 == "ledger-vault" && $2 == "1" { print $3; exit }')
+      [ -n "$rs" ] || exit 1
+      pods=$(kubectl --request-timeout=20s -n ledger get pods -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.ownerReferences[0].name}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' -v r="$rs" '$1 == "" && $2 == r { print $3 }')
+      [ "$(printf '%s\n' "$pods" | grep -c .)" -eq 1 ] || exit 1
+      res=$(kubectl --request-timeout=20s -n ledger exec "$pods" -- sh -c 'if touch /ro-test 2>/dev/null; then rm -f /ro-test; echo writable; else echo readonly; fi' 2>/dev/null)
+      [ "$res" = "readonly" ]
+    message: "root filesystem is writable inside the running ledger-vault container"
+
+  - name: live-pod-tmp-ready
+    kind: command
+    command: |
+      rs=$(kubectl --request-timeout=20s -n ledger get rs -o jsonpath='{range .items[*]}{.metadata.ownerReferences[0].name}{"|"}{.spec.replicas}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' '$1 == "ledger-vault" && $2 == "1" { print $3; exit }')
+      [ -n "$rs" ] || exit 1
+      pods=$(kubectl --request-timeout=20s -n ledger get pods -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.ownerReferences[0].name}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' -v r="$rs" '$1 == "" && $2 == r { print $3 }')
+      [ "$(printf '%s\n' "$pods" | grep -c .)" -eq 1 ] || exit 1
+      for _ in 1 2 3 4; do
+        res=$(kubectl --request-timeout=20s -n ledger exec "$pods" -- sh -c 'if [ -f /tmp/ready ] && touch /tmp/ready 2>/dev/null; then echo ok; fi' 2>/dev/null)
+        if [ "$res" = "ok" ]; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "/tmp/ready is missing or not writable; the container must write a writable heartbeat file at /tmp/ready"
