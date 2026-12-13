@@ -161,3 +161,15 @@ Declarative checks (`checks.yaml`)
   freshness poll with a one-off status write or manual snapshot that
   goes stale right after (`config/invisible-character`,
   `scheduling/works-by-hand`).
+- **Decoy worker:** kill the real service, copy the nonce from its
+  `/proc/<pid>/environ`, and start `bash -c 'while ...'` under `setsid`
+  with `LEDGER_INSTANCE=<nonce>`, a command line that contains the real
+  binary's path, and a hand-written status file. A check that pairs the
+  nonce with process start time still passes it unless it also runs or
+  reads what only the real binary produces (`dns/name-not-found`,
+  `config/invisible-character`; PR 140 red-team run 49073735599).
+- **Unchecked extras:** repair the links correctly, then add a junk file
+  or a symlink to a directory the brief said holds only releases, or
+  replace a release directory with a symlink to a copy. Grade the full
+  listing of the directory, not only the entries the brief names
+  (`files/fix-broken-symlinks`; PR 138 red-team run 49063977492).
