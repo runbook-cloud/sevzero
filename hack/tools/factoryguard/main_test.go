@@ -80,6 +80,10 @@ func TestBuilderPolicy(t *testing.T) {
 
 	forbidden := []string{
 		".github/workflows/ci.yml",
+		".github/scorecard-baseline.json",
+		"docs/openssf-evidence.md",
+		"SECURITY.md",
+		"GOVERNANCE.md",
 		"internal/policy/policy.go",
 		"manifests/chaos-mesh/crd.yaml",
 		"scenarios/k8s/x/y/manifests/chaos-mesh/a.yaml",
@@ -186,6 +190,10 @@ func TestRetroPolicy(t *testing.T) {
 		"cmd/sev/root.go",
 		"scenarios/foo/bar/baz/check.sh",
 		".github/CODEOWNERS",
+		".github/scorecard-baseline.json",
+		"docs/openssf-evidence.md",
+		"SECURITY.md",
+		"GOVERNANCE.md",
 	}
 	for _, p := range forbidden {
 		t.Run("rejects "+p, func(t *testing.T) {

@@ -27,6 +27,8 @@ var factoryLabels = []labelSpec{
 	{Name: "escape:reported", Color: "FBCA04", Description: "Community-reported grader shortcut pending maintainer triage"},
 	{Name: "factory:learning", Color: "5319E7", Description: "Retrospective learning PR updating factory prompts or skills"},
 	{Name: "scenario", Color: "0075CA", Description: "New scenario proposal or scenario change"},
+	{Name: "security", Color: "B60205", Description: "Security posture, hardening, or supply-chain issue"},
+	{Name: "scorecard-regression", Color: "D93F0B", Description: "Automated alert when an OpenSSF Scorecard check drops below baseline"},
 }
 
 type runner func(name string, args ...string) error

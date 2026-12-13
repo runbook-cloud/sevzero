@@ -10,7 +10,7 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
 
 ## Hard constraints
 
-- Never edit, create, or delete files inside the repository working tree. Write all scratch and output files under `$RUNNER_TEMP`.
+- Never edit, create, or delete files inside the repository working tree (including protected guardrails `.github/**`, `.github/scorecard-baseline.json`, `docs/openssf-evidence.md`, `SECURITY.md`, `GOVERNANCE.md`, and `internal/policy/**`). Write all scratch and output files under `$RUNNER_TEMP`.
 - Never run `git push`, `gh pr merge`, `gh pr ready`, or `gh pr review --approve`.
 - Never approve a pull request. Post comment-only reviews (`gh pr review <pr> --comment`).
 - Always tear down every session (`bin/sev stop --all`) before exiting, even if an earlier command fails.

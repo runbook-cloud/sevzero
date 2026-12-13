@@ -3,6 +3,7 @@ name: factory-build
 on:
   issues:
     types: [labeled]
+  # zizmor: ignore[dangerous-triggers] -- repair job verifies head_repository == github.repository and factory/* prefix
   workflow_run:
     workflows: ["ci"]
     types: [completed]
