@@ -44,26 +44,68 @@ type Plan struct {
 	Reasons []string
 }
 
-// inertDirs and inertFiles are read by people, by the linters, by the quiz
-// command or by an author's own tools, and never by a scenario that runs or
-// by the code that runs it. The Go code of this module is not listed,
-// whatever it is for: it is compiled into the binary that runs every
-// scenario, and saying which of it validation can reach is a proof nobody
-// would keep up to date. hack/ is listed although it holds Go: that code is
-// a module of its own, which the binary cannot import without a change to
-// go.mod, and go.mod selects everything.
+// inertDirs, inertGoDirs and inertFiles are read by people, by the linters,
+// by the quiz/history/mock commands, or by auxiliary workflows, and never by
+// a scenario that runs or by the validation/runtime/grader code that runs it.
+//
+// Any Go package listed in inertGoDirs is enforced by
+// TestInertGoDirsNotImportedByValidation (via `go list`) to remain outside
+// the transitive import closure of internal/scenario/validate,
+// internal/runtime/..., and internal/grader/.... Test files (*_test.go) are
+// never compiled into bin/sev and are covered by the test job.
+//
+// Only .github/workflows/ci.yml can change how CI validates scenarios; other
+// explicitly listed files under .github/ cannot. Unknown paths anywhere
+// outside scenarios/ still select everything.
 var (
-	inertDirs  = []string{"docs/", "quizzes/", "spec/", ".claude/", ".factory/", "hack/"}
-	inertFiles = map[string]bool{"LICENSE": true, ".gitignore": true, "Makefile": true}
+	inertDirs = []string{
+		"docs/",
+		"quizzes/",
+		"spec/",
+		".claude/",
+		".factory/",
+		"hack/",
+		"packaging/",
+		".github/ISSUE_TEMPLATE/",
+	}
+	inertGoDirs = []string{
+		"internal/quiz/",
+		"internal/scorecard/",
+		"internal/history/",
+		"internal/mock/",
+	}
+	inertFiles = map[string]bool{
+		"LICENSE":                              true,
+		".gitignore":                           true,
+		".golangci.yml":                        true,
+		".snyk":                                true,
+		"Makefile":                             true,
+		".github/CODEOWNERS":                   true,
+		".github/dependabot.yml":               true,
+		".github/scorecard-baseline.json":      true,
+		".github/workflows/codeql.yml":         true,
+		".github/workflows/factory-build.yml":  true,
+		".github/workflows/factory-docs.yml":   true,
+		".github/workflows/factory-retro.yml":  true,
+		".github/workflows/factory-review.yml": true,
+		".github/workflows/release.yml":        true,
+		".github/workflows/scorecard.yml":      true,
+		".github/workflows/scorecard-gate.yml": true,
+	}
 )
 
 // inert reports whether a path outside the scenarios root cannot change
 // what a scenario does when it runs.
 func inert(path string) bool {
-	if strings.HasSuffix(path, ".md") || inertFiles[path] {
+	if strings.HasSuffix(path, ".md") || strings.HasSuffix(path, "_test.go") || inertFiles[path] {
 		return true
 	}
 	for _, dir := range inertDirs {
+		if strings.HasPrefix(path, dir) {
+			return true
+		}
+	}
+	for _, dir := range inertGoDirs {
 		if strings.HasPrefix(path, dir) {
 			return true
 		}

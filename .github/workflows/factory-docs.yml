@@ -1,7 +1,8 @@
 name: factory-docs
 
 on:
-  push:
+  pull_request:
+    types: [closed]
     branches: [main]
     paths:
       - 'cmd/**'
@@ -32,6 +33,11 @@ env:
 jobs:
   docs:
     name: factory docs sync
+    if: >-
+      github.event_name != 'pull_request' || (
+        github.event.pull_request.merged == true &&
+        github.event.pull_request.base.ref == 'main'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -66,7 +72,6 @@ jobs:
         if: steps.check_open.outputs.open_count == '0'
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ github.event.before || '' }}
           SINCE_SHA: ${{ inputs.since_sha || '' }}
           HEAD_SHA: ${{ github.sha }}
         run: |
@@ -82,8 +87,8 @@ jobs:
 
           if [ -n "$SINCE_SHA" ] && git cat-file -e "${SINCE_SHA}^{commit}" 2>/dev/null; then
             range="${SINCE_SHA}..HEAD"
-          elif [ "$EVENT_NAME" = "push" ] && [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-            range="${BEFORE_SHA}..HEAD"
+          elif [ "$EVENT_NAME" = "pull_request" ] && git cat-file -e "HEAD~1^{commit}" 2>/dev/null; then
+            range="HEAD~1..HEAD"
           else
             range=""
           fi
