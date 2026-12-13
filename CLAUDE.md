@@ -228,7 +228,11 @@ needs Docker; k8s scenarios also need kind and kubectl.
   original UID, compare the command and image of every workload that must
   stay with the manifest, and read the caller's log or the volume
   contents, never a line the trainee's own command can print
-  (`networking/no-endpoints`, `storage/unbound-claim`, PR 122).
+  (`networking/no-endpoints`, `storage/unbound-claim`, PR 122). The same
+  holds for the workload being repaired: a fix that replaces its command
+  with an echo loop must fail, so its command and image are compared with
+  the manifest too (`config/missing-key`, PR 124; `rbac/forbidden-settings`,
+  PR 128).
 - A check that grades a launcher, wrapper or script the trainee repairs
   does not stop at the attributes of the process it finds (nice, limits,
   affinity): a hand-started process has the same attributes. It runs the
