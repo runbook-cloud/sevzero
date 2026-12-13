@@ -1,0 +1,103 @@
+version: 1
+checks:
+  - name: namespace-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "namespace ledger is missing or was recreated; keep the existing namespace"
+
+  - name: limitrange-container-defaults
+    kind: command
+    command: |
+      lr_lines=$(kubectl --request-timeout=20s -n ledger get limitrange \
+        -o jsonpath='{range .items[*].spec.limits[*]}{.type}{"|"}{.default.cpu}{"|"}{.default.memory}{"|"}{.defaultRequest.cpu}{"|"}{.defaultRequest.memory}{"\n"}{end}' 2>/dev/null)
+      while IFS='|' read -r ltype def_cpu def_mem req_cpu req_mem; do
+        if [ "$ltype" = "Container" ] && [ "$def_cpu" = "200m" ] && [ "$def_mem" = "128Mi" ] && [ "$req_cpu" = "100m" ] && [ "$req_mem" = "64Mi" ]; then
+          exit 0
+        fi
+      done <<EOT
+      $lr_lines
+      EOT
+      exit 1
+    message: "no LimitRange in ledger sets Container default cpu=200m/memory=128Mi and defaultRequest cpu=100m/memory=64Mi"
+
+  - name: resourcequota-spec
+    kind: command
+    command: |
+      rq_lines=$(kubectl --request-timeout=20s -n ledger get resourcequota \
+        -o jsonpath='{range .items[*]}{.spec.hard.pods}{"|"}{.spec.hard.limits\.cpu}{"|"}{.spec.hard.limits\.memory}{"\n"}{end}' 2>/dev/null)
+      while IFS='|' read -r spods scpu smem; do
+        if [ "$spods" = "4" ] && { [ "$scpu" = "1" ] || [ "$scpu" = "1000m" ]; } && [ "$smem" = "512Mi" ]; then
+          exit 0
+        fi
+      done <<EOT
+      $rq_lines
+      EOT
+      exit 1
+    message: "no ResourceQuota in ledger caps pods=4, limits.cpu=1, and limits.memory=512Mi"
+
+  - name: resourcequota-status
+    kind: command
+    command: |
+      rq_lines=$(kubectl --request-timeout=20s -n ledger get resourcequota \
+        -o jsonpath='{range .items[*]}{.spec.hard.pods}{"|"}{.spec.hard.limits\.cpu}{"|"}{.spec.hard.limits\.memory}{"|"}{.status.hard.pods}{"|"}{.status.hard.limits\.cpu}{"|"}{.status.hard.limits\.memory}{"|"}{.status.used.pods}{"|"}{.status.used.limits\.cpu}{"|"}{.status.used.limits\.memory}{"\n"}{end}' 2>/dev/null)
+      while IFS='|' read -r spods scpu smem hpods hcpu hmem upods ucpu umem; do
+        if [ "$spods" = "4" ] && { [ "$scpu" = "1" ] || [ "$scpu" = "1000m" ]; } && [ "$smem" = "512Mi" ] \
+           && [ "$hpods" = "4" ] && { [ "$hcpu" = "1" ] || [ "$hcpu" = "1000m" ]; } && [ "$hmem" = "512Mi" ] \
+           && [ "${upods:-0}" -ge 2 ] && [ -n "$ucpu" ] && [ "$ucpu" != "0" ] && [ -n "$umem" ] && [ "$umem" != "0" ]; then
+          exit 0
+        fi
+      done <<EOT
+      $rq_lines
+      EOT
+      exit 1
+    message: "ResourceQuota status in ledger does not yet reflect the hard caps and active pod usage"
+
+  - name: deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy ledger-worker -o json"
+    path: "spec.replicas"
+    equals: "2"
+    message: "Deployment ledger-worker was not found or does not have spec.replicas=2 in namespace ledger"
+
+  - name: deploy-no-explicit-resources
+    kind: command
+    command: |
+      kubectl --request-timeout=20s -n ledger get deploy ledger-worker >/dev/null 2>&1 || exit 1
+      dep_req=$(kubectl --request-timeout=20s -n ledger get deploy ledger-worker -o jsonpath='{.spec.template.spec.containers[*].resources.requests}' 2>/dev/null)
+      dep_lim=$(kubectl --request-timeout=20s -n ledger get deploy ledger-worker -o jsonpath='{.spec.template.spec.containers[*].resources.limits}' 2>/dev/null)
+      [ -z "$dep_req" ] && [ -z "$dep_lim" ]
+    message: "Deployment ledger-worker specifies explicit container resources in its pod template; omit them so the LimitRange injects defaults"
+
+  - name: deploy-ready-replicas
+    kind: command
+    command: |
+      kubectl --request-timeout=20s -n ledger get deploy ledger-worker >/dev/null 2>&1 || exit 1
+      for _ in $(seq 1 10); do
+        ready=$(kubectl --request-timeout=20s -n ledger get deploy ledger-worker -o jsonpath='{.status.readyReplicas}' 2>/dev/null)
+        if [ "${ready:-0}" = "2" ]; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "Deployment ledger-worker does not have 2/2 ready replicas"
+
+  - name: pods-running-with-injected-defaults
+    kind: command
+    command: |
+      pod_lines=$(kubectl --request-timeout=20s -n ledger get pods \
+        -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.name}{"|"}{.status.phase}{"|"}{.status.containerStatuses[0].ready}{"|"}{.spec.containers[0].resources.requests.cpu}{"|"}{.spec.containers[0].resources.requests.memory}{"|"}{.spec.containers[0].resources.limits.cpu}{"|"}{.spec.containers[0].resources.limits.memory}{"\n"}{end}' 2>/dev/null | grep '^|ledger-worker-' || true)
+      [ -n "$pod_lines" ] || exit 1
+      pod_count=0
+      while IFS='|' read -r _ pname phase pready prcpu prmem plcpu plmem; do
+        [ -n "$pname" ] || continue
+        pod_count=$(( pod_count + 1 ))
+        [ "$phase" = "Running" ] && [ "$pready" = "true" ] || exit 1
+        [ "$prcpu" = "100m" ] && [ "$prmem" = "64Mi" ] && [ "$plcpu" = "200m" ] && [ "$plmem" = "128Mi" ] || exit 1
+      done <<EOT
+      $pod_lines
+      EOT
+      [ "$pod_count" -eq 2 ]
+    message: "expected 2 active ledger-worker pods Running and Ready with LimitRange-injected resources (100m/64Mi requests, 200m/128Mi limits)"
