@@ -327,25 +327,55 @@ func runK8s(args []string, root string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func renderFile(src, dst string, repl *strings.Replacer, mode fs.FileMode) error {
-	data, err := os.ReadFile(src)
+func confinedRead(path string) ([]byte, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(filepath.Dir(abs))
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.ReadFile(filepath.Base(abs))
+}
+
+func confinedWrite(path string, data []byte, mode fs.FileMode) error {
+	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, []byte(repl.Replace(string(data))), mode)
+	dir := filepath.Dir(abs)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	return r.WriteFile(filepath.Base(abs), data, mode)
+}
+
+func renderFile(src, dst string, repl *strings.Replacer, mode fs.FileMode) error {
+	data, err := confinedRead(src)
+	if err != nil {
+		return err
+	}
+	return confinedWrite(dst, []byte(repl.Replace(string(data))), mode)
 }
 
 func replaceInFile(path, oldStr, newStr string) error {
-	data, err := os.ReadFile(path)
+	data, err := confinedRead(path)
 	if err != nil {
 		return err
 	}
 	updated := strings.Replace(string(data), oldStr, newStr, 1)
-	return os.WriteFile(path, []byte(updated), 0o644)
+	return confinedWrite(path, []byte(updated), 0o644)
 }
 
 func copyClusterYAML(src, dst, id string) error {
-	data, err := os.ReadFile(src)
+	data, err := confinedRead(src)
 	if err != nil {
 		return err
 	}
@@ -355,7 +385,7 @@ func copyClusterYAML(src, dst, id string) error {
 			lines[i] = "# Single-node kind cluster for " + id + "."
 		}
 	}
-	return os.WriteFile(dst, []byte(strings.Join(lines, "\n")), 0o644)
+	return confinedWrite(dst, []byte(strings.Join(lines, "\n")), 0o644)
 }
 
 func findFirst(root string, match func(string, fs.DirEntry) bool) (string, error) {
@@ -392,7 +422,7 @@ func copyTree(src, dst string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
-		data, err := os.ReadFile(p)
+		data, err := confinedRead(p)
 		if err != nil {
 			return err
 		}
@@ -400,7 +430,7 @@ func copyTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, data, info.Mode().Perm())
+		return confinedWrite(target, data, info.Mode().Perm())
 	})
 }
 

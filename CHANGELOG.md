@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CKS CIS Kubernetes Benchmark (`cis-1.10`) remediation scenario `k8s/security/cis-kubebench-remediation` using digest-pinned multi-arch `aquasec/kube-bench:v0.10.4`.
 - Three beginner `type: guided` onboarding walkthroughs (`k8s/workloads/guided-pod-debug`, `k8s/rbac/guided-rbac-audit`, `linux/network/guided-port-triage`), bringing the catalog to 167 scenarios across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`).
 
+### Security
+
+- Confined file operations in `hack/tools/` (`factoryguard`, `renderformula`, `scaffold`) with `os.OpenRoot` to eliminate Snyk Code `CWE-23` path-traversal warnings, and added `.snyk` excluding intentional lab manifests under `scenarios/**`.
+- Hardened scenario graders against red-team escapes in `linux/users/manage-local-users-and-sudoers`, `k8s/probes/broken-liveness-loop`, `k8s/security/build-hardened-pod`, and `linux/files/fix-broken-symlinks`.
+
 ### Changed
 
 - Migrated six pilot scenarios (`linux/config/invisible-character`, `linux/dns/name-not-found`, `linux/permissions/too-open-to-start`, `k8s/resources/over-quota`, `k8s/networking/no-endpoints`, `k8s/storage/unbound-claim`) from `check.sh` to declarative Go-evaluated `checks.yaml`.

@@ -11,8 +11,8 @@ Local-first Linux and Kubernetes practice lab. Scenarios run real chaos tools (`
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- **167 scenarios** across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`) — see [docs/scenarios.md](docs/scenarios.md)
-- **360 multiple-choice questions** (`180` KCNA, `180` KCSA)
+- **168 scenarios** across 30 topics (`66` `fix`, `90` `task`, `5` `ctf`, `7` `guided`) — see [docs/scenarios.md](docs/scenarios.md)
+- **400 multiple-choice questions** (`200` KCNA, `200` KCSA)
 - **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
 `sevzero` is an independent project and is not affiliated with or endorsed by the CNCF or the Linux Foundation; Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are trademarks of the Linux Foundation.
@@ -137,9 +137,11 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 ## Roadmap
 
-- Expand declarative Go grading (`checks.yaml` via `internal/grader`) across straightforward Linux and Kubernetes scenarios.
-- Deeper question banks for KCNA and KCSA plus additional host-level LFCS VM scenarios (SELinux, `libvirt`, local user/group and `/etc/sudoers` lifecycle).
-- Pre-warmed shared kind clusters across multi-task mock sittings to cut between-question startup times.
+Focused on sharpening Linux and Kubernetes skills with Chaos Engineering for exams, interviews, and day-to-day operations:
+
+- **Faster drills & feedback:** pre-warmed shared `kind` clusters for timed `sev mock` sittings, post-check chaos debriefs, richer `sev review` post-mortems, and continued declarative Go `checks.yaml` migrations.
+- **Deeper real-world chaos & Linux VMs:** kernel-level `tc`/`netem` faults, Kubernetes `IOChaos`, cascading multi-root-cause incident drills, and remaining LFCS VM topics (`SELinux`, `autofs`, `libvirt`).
+- **Depth & production realism:** deeper KCNA/KCSA banks (300+ each), external scenario packs (`sev init --pack`), multi-node Lima VM clusters for HA control-plane and etcd quorum drills, and OpenSSF Best Practices Gold.
 
 ## Feedback
 
