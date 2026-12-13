@@ -233,3 +233,70 @@ func TestRetroPolicy(t *testing.T) {
 		}
 	})
 }
+
+func TestDocsPolicy(t *testing.T) {
+	t.Parallel()
+
+	forbidden := []string{
+		"cmd/sev/root.go",
+		"hack/tools/docsgen/main.go",
+		"SECURITY.md",
+		"GOVERNANCE.md",
+		"CHANGELOG.md",
+		".github/workflows/ci.yml",
+		".github/PULL_REQUEST_TEMPLATE.md",
+		"docs/openssf-evidence.md",
+		".factory/prompts/docs.md",
+		"scenarios/k8s/_addons/cilium/README.md",
+	}
+	for _, p := range forbidden {
+		t.Run("rejects "+p, func(t *testing.T) {
+			t.Parallel()
+			dir := initTestRepo(t)
+			writeFile(t, dir, p, "modified\n")
+
+			var buf bytes.Buffer
+			if code := run([]string{"docs"}, dir, &buf); code != 1 {
+				t.Fatalf("expected docs role to reject uncommitted %s, got %d", p, code)
+			}
+
+			gitCommitAll(t, dir, "touch "+p)
+			buf.Reset()
+			if code := run([]string{"docs", "HEAD~1"}, dir, &buf); code != 1 {
+				t.Fatalf("expected docs role to reject committed %s, got %d", p, code)
+			}
+		})
+	}
+
+	t.Run("allows markdown docs outside forbidden paths", func(t *testing.T) {
+		t.Parallel()
+		dir := initTestRepo(t)
+		allowed := []string{
+			"README.md",
+			"docs/scenarios.md",
+			"CONTRIBUTING.md",
+			"AGENTS.md",
+			"CLAUDE.md",
+		}
+		for _, p := range allowed {
+			writeFile(t, dir, p, "updated\n")
+		}
+
+		var buf bytes.Buffer
+		if code := run([]string{"docs"}, dir, &buf); code != 0 {
+			t.Fatalf("expected pass for allowlisted docs, got %d: %s", code, buf.String())
+		}
+
+		gitCommitAll(t, dir, "allowed docs changes")
+		buf.Reset()
+		if code := run([]string{"docs", "HEAD~1"}, dir, &buf); code != 0 {
+			t.Fatalf("expected pass for committed allowlisted docs, got %d: %s", code, buf.String())
+		}
+
+		writeFile(t, dir, "SECURITY.md", "bad\n")
+		buf.Reset()
+		if code := run([]string{"docs", "HEAD~1"}, dir, &buf); code != 1 {
+			t.Fatalf("expected exit 1 on mixed working tree with SECURITY.md, got %d", code)
+		}
+	})
+}

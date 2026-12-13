@@ -36,7 +36,7 @@ func TestRunCreatesAllLabels(t *testing.T) {
 	for _, c := range calls {
 		gotNames = append(gotNames, c[3])
 	}
-	for _, want := range []string{"triage:go", "escape:reproduced", "escape:not-reproduced", "grader:harden"} {
+	for _, want := range []string{"triage:go", "escape:reproduced", "escape:not-reproduced", "grader:harden", "factory:docs"} {
 		if !slices.Contains(gotNames, want) {
 			t.Errorf("missing expected label %q in %v", want, gotNames)
 		}

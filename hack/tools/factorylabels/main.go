@@ -30,6 +30,7 @@ var factoryLabels = []labelSpec{
 	{Name: "escape:not-reproduced", Color: "BFD4F2", Description: "Reported grader shortcut could not be reproduced by red-team triage"},
 	{Name: "grader:harden", Color: "E99695", Description: "Scenario grader flagged by weekly retro for hardening"},
 	{Name: "factory:learning", Color: "5319E7", Description: "Retrospective learning PR updating factory prompts or skills"},
+	{Name: "factory:docs", Color: "0052CC", Description: "Documentation sync draft PR opened by the factory docs agent"},
 	{Name: "scenario", Color: "0075CA", Description: "New scenario proposal or scenario change"},
 }
 

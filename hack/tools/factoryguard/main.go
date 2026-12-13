@@ -3,7 +3,7 @@
 //
 // Usage:
 //
-//	go run ./hack/tools/factoryguard <builder|reviewer|retro> [base-ref]
+//	go run ./hack/tools/factoryguard <builder|reviewer|retro|docs> [base-ref]
 //
 // Checks both committed changes against base-ref (if given) and all
 // uncommitted (staged, unstaged, untracked) changes in the working tree.
@@ -31,7 +31,7 @@ func main() {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: factoryguard <builder|reviewer|retro> [base-ref]")
+	fmt.Fprintln(w, "usage: factoryguard <builder|reviewer|retro|docs> [base-ref]")
 }
 
 func run(args []string, dir string, stderr io.Writer) int {
@@ -46,7 +46,7 @@ func run(args []string, dir string, stderr io.Writer) int {
 	}
 
 	switch role {
-	case "builder", "reviewer", "retro":
+	case "builder", "reviewer", "retro", "docs":
 	default:
 		fmt.Fprintf(stderr, "factory-guard: unknown role '%s'\n", role)
 		usage(stderr)
@@ -194,6 +194,20 @@ func isRetroAllowed(p string) bool {
 	return retroSkillRefRe.MatchString(p) || retroPromptRe.MatchString(p)
 }
 
+func isDocsAllowed(p string) bool {
+	if !strings.HasSuffix(p, ".md") {
+		return false
+	}
+	if strings.HasPrefix(p, ".github/") || strings.HasPrefix(p, ".factory/prompts/") || strings.HasPrefix(p, "scenarios/") {
+		return false
+	}
+	switch p {
+	case "CHANGELOG.md", "SECURITY.md", "GOVERNANCE.md", "docs/openssf-evidence.md":
+		return false
+	}
+	return true
+}
+
 func checkPaths(role string, paths []string) []string {
 	var violations []string
 	for _, p := range paths {
@@ -207,6 +221,10 @@ func checkPaths(role string, paths []string) []string {
 		case "retro":
 			if !isRetroAllowed(p) {
 				violations = append(violations, p+" (outside retro role allowlist)")
+			}
+		case "docs":
+			if !isDocsAllowed(p) {
+				violations = append(violations, p+" (outside docs role allowlist)")
 			}
 		case "builder":
 		}

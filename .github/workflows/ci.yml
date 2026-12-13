@@ -104,6 +104,21 @@ jobs:
           done < <(git log --no-merges --format='%H' "${BASE_SHA}..${HEAD_SHA}")
           exit "$missing"
 
+  docs-drift:
+    name: generated docs are up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Check generated documentation regions
+        run: go run ./hack/tools/docsgen --check
+
   offline-checks:
     name: offline check.sh tests
     runs-on: ubuntu-latest
