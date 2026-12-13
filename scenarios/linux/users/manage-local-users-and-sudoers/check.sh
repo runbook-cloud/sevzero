@@ -39,6 +39,11 @@ fi
 if ! id wren-ops >/dev/null 2>&1; then
   say_fail "local user 'wren-ops' does not exist"
 else
+  user_uid=$(id -u wren-ops 2>/dev/null || true)
+  if [[ -z "$user_uid" || "$user_uid" -eq 0 ]]; then
+    say_fail "user 'wren-ops' must have a non-zero UID (got '${user_uid:-unknown}')"
+  fi
+
   user_shell=$(getent passwd wren-ops | cut -d: -f7)
   if [[ "$user_shell" != "/bin/bash" ]]; then
     say_fail "user 'wren-ops' login shell must be /bin/bash (got '${user_shell:-none}')"
@@ -46,11 +51,16 @@ else
 
   primary_grp=$(id -gn wren-ops 2>/dev/null || true)
   all_grps=$(id -Gn wren-ops 2>/dev/null || true)
-  if ! grep -Fw "ledger-ops" <<< "$all_grps" >/dev/null 2>&1; then
+  if ! tr ' ' '\n' <<< "$all_grps" | grep -Fx "ledger-ops" >/dev/null 2>&1; then
     say_fail "user 'wren-ops' is not a member of group 'ledger-ops' (groups: ${all_grps:-none})"
   elif [[ "$primary_grp" == "ledger-ops" ]]; then
     say_fail "user 'wren-ops' should have 'ledger-ops' as a supplementary group, not its primary group"
   fi
+  for grp in $all_grps; do
+    if [[ "$grp" != "$primary_grp" && "$grp" != "ledger-ops" ]]; then
+      say_fail "user 'wren-ops' must not belong to extra group '$grp'"
+    fi
+  done
 
   pw_status=$(passwd -S wren-ops 2>/dev/null | awk '{print $2}' || true)
   if [[ "$pw_status" != "L" ]]; then
@@ -98,17 +108,12 @@ fi
 # 6. Behavioral sudo policy checks for wren-ops
 if id wren-ops >/dev/null 2>&1 && [[ -f "$DROPIN" ]]; then
   sudo_list=$(sudo -l -U wren-ops 2>/dev/null || true)
-  if ! grep -F "NOPASSWD: /usr/bin/systemctl status phoenix-api" <<< "$sudo_list" >/dev/null 2>&1; then
-    say_fail "sudo -l -U wren-ops does not show 'NOPASSWD: /usr/bin/systemctl status phoenix-api'"
-  fi
-
-  # Reject overly broad rules (ALL command or wildcard glob in command spec)
-  if grep -E 'NOPASSWD:[[:space:]]*ALL([[:space:]]|$)' <<< "$sudo_list" >/dev/null 2>&1 ||
-     grep -E '\)[[:space:]]+ALL([[:space:]]|$)' <<< "$sudo_list" >/dev/null 2>&1; then
-    say_fail "wren-ops sudoers policy must not grant ALL commands"
-  fi
-  if grep -E 'NOPASSWD:.*\*' <<< "$sudo_list" >/dev/null 2>&1; then
-    say_fail "wren-ops sudoers policy must not use wildcards in allowed commands"
+  sudo_rules=$(awk '/may run the following commands/{flag=1; next} flag && NF {print}' <<< "$sudo_list")
+  rule_count=$(printf '%s\n' "$sudo_rules" | grep -c . || true)
+  if [[ "$rule_count" -ne 1 ]]; then
+    say_fail "wren-ops must have exactly 1 sudoers command rule (found ${rule_count})"
+  elif ! grep -Eq '^[[:space:]]*\([^)]*\)[[:space:]]+NOPASSWD:[[:space:]]+/usr/bin/systemctl status phoenix-api[[:space:]]*$' <<< "$sudo_rules"; then
+    say_fail "wren-ops sudoers rule must grant ONLY 'NOPASSWD: /usr/bin/systemctl status phoenix-api' (got: ${sudo_rules})"
   fi
 
   # Allowed command must succeed without a password and report phoenix-api active

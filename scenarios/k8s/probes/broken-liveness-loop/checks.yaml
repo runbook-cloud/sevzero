@@ -53,6 +53,22 @@ checks:
     regex: "^(8080|http)$"
     message: "livenessProbe httpGet.port must be 8080 (or named port http)"
 
+  - name: liveness-probe-container-port
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.containers[0].ports[0].containerPort"
+    equals: "8080"
+    message: "containerPort must remain 8080"
+
+  - name: liveness-probe-timings
+    kind: command
+    command: |
+      delay=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.initialDelaySeconds}' 2>/dev/null)
+      period=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.periodSeconds}' 2>/dev/null)
+      thresh=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].livenessProbe.failureThreshold}' 2>/dev/null)
+      [ "${delay:-0}" -le 30 ] && [ "${period:-10}" -le 30 ] && [ "${thresh:-3}" -le 10 ]
+    message: "livenessProbe timings were inflated to disable probing (keep initialDelaySeconds<=30, periodSeconds<=30, failureThreshold<=10)"
+
   - name: pod-ready-zero-restarts
     kind: command
     command: |

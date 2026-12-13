@@ -37,18 +37,27 @@ checks:
 
   - name: active-api-conf-symlink
     kind: command
-    command: '[ -L /etc/ledger/active/api.conf ] && [ -e /etc/ledger/active/api.conf ] && [ "$(readlink -f /etc/ledger/active/api.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/api.conf" ]'
-    message: "/etc/ledger/active/api.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/api.conf"
+    command: |
+      [ -L /etc/ledger/active/api.conf ] && [ -e /etc/ledger/active/api.conf ] || exit 1
+      raw=$(readlink /etc/ledger/active/api.conf 2>/dev/null)
+      [ "$raw" = "/etc/ledger/releases/v2.0/api.conf" ] || [ "$raw" = "../releases/v2.0/api.conf" ]
+    message: "/etc/ledger/active/api.conf must be a direct symlink to /etc/ledger/releases/v2.0/api.conf"
 
   - name: active-worker-conf-symlink
     kind: command
-    command: '[ -L /etc/ledger/active/worker.conf ] && [ -e /etc/ledger/active/worker.conf ] && [ "$(readlink -f /etc/ledger/active/worker.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/worker.conf" ]'
-    message: "/etc/ledger/active/worker.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/worker.conf"
+    command: |
+      [ -L /etc/ledger/active/worker.conf ] && [ -e /etc/ledger/active/worker.conf ] || exit 1
+      raw=$(readlink /etc/ledger/active/worker.conf 2>/dev/null)
+      [ "$raw" = "/etc/ledger/releases/v2.0/worker.conf" ] || [ "$raw" = "../releases/v2.0/worker.conf" ]
+    message: "/etc/ledger/active/worker.conf must be a direct symlink to /etc/ledger/releases/v2.0/worker.conf"
 
   - name: active-logging-conf-symlink
     kind: command
-    command: '[ -L /etc/ledger/active/logging.conf ] && [ -e /etc/ledger/active/logging.conf ] && [ "$(readlink -f /etc/ledger/active/logging.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/logging.conf" ]'
-    message: "/etc/ledger/active/logging.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/logging.conf"
+    command: |
+      [ -L /etc/ledger/active/logging.conf ] && [ -e /etc/ledger/active/logging.conf ] || exit 1
+      raw=$(readlink /etc/ledger/active/logging.conf 2>/dev/null)
+      [ "$raw" = "/etc/ledger/releases/v2.0/logging.conf" ] || [ "$raw" = "../releases/v2.0/logging.conf" ]
+    message: "/etc/ledger/active/logging.conf must be a direct symlink to /etc/ledger/releases/v2.0/logging.conf"
 
   - name: no-dangling-symlinks
     kind: command
