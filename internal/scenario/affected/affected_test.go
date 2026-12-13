@@ -2,6 +2,7 @@ package affected
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -123,18 +124,40 @@ func TestSelect(t *testing.T) {
 			},
 		},
 		{
-			name:    "Go code selects everything, whatever it is for",
-			changed: []string{"internal/quiz/quiz.go"},
-			all:     true,
-			ids:     everyID,
-			reason:  "every scenario: internal/quiz/quiz.go can change how every scenario runs",
+			name: "non-validation Go packages, test files, and auxiliary GitHub files select nothing",
+			changed: []string{
+				"internal/quiz/quiz.go",
+				"internal/scorecard/scorecard.go",
+				"internal/history/history.go",
+				"internal/mock/mock.go",
+				"internal/policy/policy_test.go",
+				"internal/grader/grader_test.go",
+				".snyk",
+				".golangci.yml",
+				"packaging/oci/Dockerfile",
+				".github/CODEOWNERS",
+				".github/dependabot.yml",
+				".github/scorecard-baseline.json",
+				".github/ISSUE_TEMPLATE/shortcut_passed.yml",
+				".github/workflows/factory-review.yml",
+				".github/workflows/factory-docs.yml",
+				".github/workflows/scorecard.yml",
+				".github/workflows/release.yml",
+			},
 		},
 		{
-			name:    "so do a test file, the module files and the workflow",
-			changed: []string{"internal/policy/policy_test.go", "go.mod", "go.sum", ".github/workflows/ci.yml"},
+			name:    "runtime and grader Go code selects everything",
+			changed: []string{"internal/grader/grader.go"},
 			all:     true,
 			ids:     everyID,
-			reason:  "every scenario: internal/policy/policy_test.go can change how every scenario runs (and 3 more such paths)",
+			reason:  "every scenario: internal/grader/grader.go can change how every scenario runs",
+		},
+		{
+			name:    "the module files and ci.yml select everything",
+			changed: []string{"go.mod", "go.sum", ".github/workflows/ci.yml"},
+			all:     true,
+			ids:     everyID,
+			reason:  "every scenario: go.mod can change how every scenario runs (and 2 more such paths)",
 		},
 		{
 			name:    "and a path nobody thought of",
@@ -237,7 +260,7 @@ func TestInertPathsExist(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(top, "go.mod")); err != nil {
 		t.Skip("not in the repository's tree")
 	}
-	for _, dir := range inertDirs {
+	for _, dir := range append(append([]string{}, inertDirs...), inertGoDirs...) {
 		if info, err := os.Stat(filepath.Join(top, strings.TrimSuffix(dir, "/"))); err != nil || !info.IsDir() {
 			t.Errorf("inert directory %s does not exist at the top of the repository", dir)
 		}
@@ -245,6 +268,36 @@ func TestInertPathsExist(t *testing.T) {
 	for file := range inertFiles {
 		if _, err := os.Stat(filepath.Join(top, file)); err != nil {
 			t.Errorf("inert file %s does not exist at the top of the repository", file)
+		}
+	}
+}
+
+// TestInertGoDirsNotImportedByValidation guarantees that no package marked
+// inert in inertGoDirs is transitively imported by scenario validation,
+// runtime execution, or grading. If a future change introduces such an
+// import, this test fails before a PR can skip scenario validation.
+func TestInertGoDirsNotImportedByValidation(t *testing.T) {
+	top := filepath.Join("..", "..", "..")
+	if _, err := os.Stat(filepath.Join(top, "go.mod")); err != nil {
+		t.Skip("not in the repository's tree")
+	}
+	cmd := exec.Command("go", "list", "-f", `{{.ImportPath}}{{"\n"}}{{range .Deps}}{{.}}{{"\n"}}{{end}}`,
+		"./internal/scenario/validate", "./internal/runtime/...", "./internal/grader/...")
+	cmd.Dir = top
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list validation deps: %v\n%s", err, out)
+	}
+	const modPrefix = "github.com/thiha-min-thant/sevzero/"
+	for _, line := range strings.Split(string(out), "\n") {
+		if !strings.HasPrefix(line, modPrefix) {
+			continue
+		}
+		rel := strings.TrimPrefix(line, modPrefix) + "/"
+		for _, dir := range inertGoDirs {
+			if strings.HasPrefix(rel, dir) {
+				t.Errorf("inertGoDirs entry %q is imported by scenario validation (%s); remove it from inertGoDirs", dir, line)
+			}
 		}
 	}
 }

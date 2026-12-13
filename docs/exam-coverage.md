@@ -6,15 +6,17 @@ Status: accepted. Maps sevzero scenarios and quiz banks to the six CNCF Kubestro
 
 Kubestronaut requires all CNCF Kubernetes certifications: five exams (`KCNA`, `KCSA`, `CKA`, `CKAD`, `CKS`) until 15 February 2027, and six once `CKNE` (Certified Kubernetes Network Engineer) is added on that date. `LFCS` is a separate Linux Foundation hands-on Linux system administration certification.
 
-| Exam | Track | Format | Time | Domains |
-|---|---|---|---|---|
-| KCNA | Kubestronaut | multiple-choice | 90m | 4 |
-| KCSA | Kubestronaut | multiple-choice | 90m | 6 |
-| CKA | Kubestronaut | hands-on | 120m | 5 |
-| CKAD | Kubestronaut | hands-on | 120m | 5 |
-| CKS | Kubestronaut | hands-on | 120m | 6 |
-| CKNE | Kubestronaut | hands-on | 120m | 5 |
-| LFCS | Linux Foundation | hands-on | 120m | 5 |
+<!-- gen:exam-counts -->
+| Exam | Track | Format | Time | Scenarios | Questions | Domains |
+|---|---|---|---|---:|---:|---|
+| KCNA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 4/4 |
+| KCSA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 6/6 |
+| CKA | Kubestronaut | hands-on | 120m | 79 | 0 | 5/5 |
+| CKAD | Kubestronaut | hands-on | 120m | 49 | 0 | 5/5 |
+| CKS | Kubestronaut | hands-on | 120m | 38 | 0 | 6/6 |
+| CKNE | Kubestronaut | hands-on | 120m | 50 | 0 | 5/5 |
+| LFCS | Linux Foundation | hands-on | 120m | 39 | 0 | 5/5 |
+<!-- /gen -->
 
 ## How exam practice works
 
@@ -48,25 +50,27 @@ Readiness measures your practice on what this repository contains—never a pred
 
 Entries marked *(runtime: VM)* require a full Linux VM runtime outside `kind`; see [Runtime boundaries and open work](#runtime-boundaries-and-open-work).
 
-### KCNA (180 questions)
+<!-- gen:quiz-counts -->
+### KCNA (200 questions)
 
 | Domain | Weight | Questions | Open |
 |---|---|---|---|
-| Kubernetes Fundamentals | 44% | 72 | |
-| Container Orchestration | 28% | 50 | |
-| Cloud Native Application Delivery | 16% | 32 | |
-| Cloud Native Architecture | 12% | 26 | |
+| Kubernetes Fundamentals | 44% | 81 | |
+| Container Orchestration | 28% | 56 | |
+| Cloud Native Application Delivery | 16% | 35 | |
+| Cloud Native Architecture | 12% | 28 | |
 
-### KCSA (180 questions)
+### KCSA (200 questions)
 
 | Domain | Weight | Questions | Open |
 |---|---|---|---|
-| Overview of Cloud Native Security | 14% | 23 | |
-| Kubernetes Cluster Component Security | 22% | 37 | |
-| Kubernetes Security Fundamentals | 22% | 42 | |
-| Kubernetes Threat Model | 16% | 29 | |
-| Platform Security | 16% | 31 | |
-| Compliance and Security Frameworks | 10% | 18 | |
+| Overview of Cloud Native Security | 14% | 27 | |
+| Kubernetes Cluster Component Security | 22% | 42 | |
+| Kubernetes Security Fundamentals | 22% | 45 | |
+| Kubernetes Threat Model | 16% | 32 | |
+| Platform Security | 16% | 34 | |
+| Compliance and Security Frameworks | 10% | 20 | |
+<!-- /gen -->
 
 ### CKA
 

@@ -20,7 +20,7 @@ DOCKERFILES := $(shell find scenarios -name Dockerfile | sort)
 SPECS       := $(wildcard scenarios/*/*/*/scenario.yaml)
 CHECKS      := $(wildcard scenarios/*/*/*/checks.yaml)
 
-.PHONY: all build install install-go test coverage test-docker fmt vet golangci-lint lint shellcheck pipes hadolint actionlint schema vuln validate changed demo clean help
+.PHONY: all build install install-go test coverage test-docker fmt vet golangci-lint lint shellcheck pipes hadolint actionlint schema vuln docs docs-check validate changed demo clean help
 
 all: build
 
@@ -125,6 +125,14 @@ schema:
 ## vuln: run govulncheck against the module
 vuln:
 	$(GO) run $(GOVULNCHECK) ./...
+
+## docs: regenerate deterministic count and table regions in repository docs
+docs:
+	$(GO) run ./hack/tools/docsgen
+
+## docs-check: verify generated documentation regions are up to date
+docs-check:
+	$(GO) run ./hack/tools/docsgen --check
 
 ## validate: the loop every scenario must pass (needs Docker, kind, kubectl)
 validate: build
