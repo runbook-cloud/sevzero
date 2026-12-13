@@ -21,7 +21,7 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
    Extract the changed scenario IDs (for example `linux/load/noisy-neighbour` or `k8s/networking/latency-left-behind`) and the PR number from `$RUNNER_TEMP/pr-context.md`.
 
 2. **Read the scenario and shortcut catalog.**
-   For each changed scenario, read its `scenario.yaml`, `setup.sh`, `check.sh`, and `solution.sh`, plus the matching track shortcut reference:
+   For each changed scenario, read its `scenario.yaml`, `setup.sh`, grader (`checks.yaml` or `check.sh`), and `solution.sh`, plus the matching track shortcut reference:
    - Linux scenarios: `.claude/skills/new-linux-scenario/references/shortcuts.md`
    - Kubernetes scenarios: `.claude/skills/new-k8s-scenario/references/shortcuts.md`
 
@@ -67,10 +67,16 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
 ## Outputs
 
 1. **`$RUNNER_TEMP/redteam.jsonl`** — one JSON line per attempted shortcut (format above).
-2. **`$RUNNER_TEMP/metrics-review.jsonl`** — one JSON line summarizing the review, matching the `.factory/metrics.jsonl` schema:
+2. **`$RUNNER_TEMP/metrics-review.jsonl`** — one JSON line summarizing the review, matching the `.factory/metrics.jsonl` schema, including a `per_scenario` array with one object per reviewed scenario:
    ```json
-   {"ts":"2026-04-12T00:05:00Z","event":"review","pr":123,"scenarios":["linux/load/noisy-neighbour"],"shortcuts_tried":8,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean"}
+   {"ts":"2026-04-12T00:05:00Z","event":"review","pr":123,"scenarios":["linux/load/noisy-neighbour"],"shortcuts_tried":8,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean","per_scenario":[{"scenario":"linux/load/noisy-neighbour","grader_type":"checks.yaml","shortcuts_tried":8,"escapes":0}]}
    ```
+   Per-scenario object fields:
+   - `scenario`: scenario ID (`<track>/<topic>/<name>`).
+   - `grader_type`: `"checks.yaml"` if the scenario uses `checks.yaml`, otherwise `"check.sh"`.
+   - `shortcuts_tried`: total shortcuts attempted for this scenario (`shortcuts.md` plus novel).
+   - `escapes`: count of shortcuts for this scenario where `bin/sev check` exited 0 (`PASS`).
+
    Set `outcome` to `"clean"` when `escapes == 0` and `rule_violations == 0`; otherwise `"findings"`.
 3. **PR review comment** — write the review body to `$RUNNER_TEMP/review-body.md` and post exactly ONE comment-only review:
    ```bash
