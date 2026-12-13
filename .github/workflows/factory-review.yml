@@ -5,6 +5,8 @@ on:
     types: [opened, synchronize, ready_for_review]
     paths:
       - 'scenarios/**'
+  issues:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       pr_number:
@@ -15,7 +17,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: factory-review-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: factory-review-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr_number }}
   cancel-in-progress: true
 
 env:
@@ -24,7 +26,7 @@ env:
 jobs:
   review:
     name: red-team scenario review
-    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -158,3 +160,105 @@ jobs:
             ${{ runner.temp }}/redteam.jsonl
             ${{ runner.temp }}/metrics-review.jsonl
           if-no-files-found: warn
+
+  triage:
+    name: red-team escape triage
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.label.name == 'triage:go' &&
+      contains(github.event.issue.labels.*.name, 'escape:reported') &&
+      github.event.issue.user.type != 'Bot' &&
+      (github.actor == 'thiha-min-thant' || github.actor == 'Htoo-Ei-Ei-Khaing' || github.actor == 'myhyper-link')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch issue context
+        id: context
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          if ! [[ "$ISSUE_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "factory-review: issue number must be numeric" >&2
+            exit 1
+          fi
+
+          issue_json="$RUNNER_TEMP/triage-issue.json"
+          issue_file="$RUNNER_TEMP/triage-issue.md"
+          gh issue view "$ISSUE_NUMBER" \
+            --json number,title,body,author,labels \
+            >"$issue_json"
+
+          {
+            printf '# Issue #%s\n\n' "$(jq -r '.number' "$issue_json")"
+            printf -- '- Author: %s\n' "$(jq -r '.author.login // "unknown"' "$issue_json")"
+            printf -- '- Title: %s\n' "$(jq -r '.title' "$issue_json")"
+            printf -- '- Labels: %s\n\n' "$(jq -r '[.labels[].name] | join(", ")' "$issue_json")"
+            printf '## Body\n\n'
+            jq -r '.body // ""' "$issue_json"
+            printf '\n'
+          } >"$issue_file"
+
+          has_k8s="false"
+          if grep -E '(^|[^a-zA-Z0-9_-])k8s/[a-z0-9-]+/[a-z0-9-]+' "$issue_file" >/dev/null 2>&1; then
+            has_k8s="true"
+          fi
+          echo "has_k8s=$has_k8s" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+
+      - name: Build sev
+        run: go build -o bin/sev ./cmd/sev
+
+      - name: Install kind and kubectl (pinned and checksummed)
+        if: steps.context.outputs.has_k8s == 'true'
+        run: |
+          curl -fsSLo kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          echo "aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  kind" | sha256sum -c -
+          curl -fsSLo kubectl https://dl.k8s.io/release/v1.37.1/bin/linux/amd64/kubectl
+          echo "65691ff77eb6fa44c908b77a1082c9f092c3b9733b5cefabec0d1104890e21a8  kubectl" | sha256sum -c -
+          chmod +x kind kubectl
+          sudo mv kind kubectl /usr/local/bin/
+          kind version
+          kubectl version --client
+
+      - name: Run red-team triage
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          allow_fork_prs: false
+          show_full_output: false
+          prompt: |
+            Read `.factory/prompts/red-team.md` and follow the `## Triage Mode` section strictly.
+            Inspect the untrusted community escape report in `${{ runner.temp }}/triage-issue.md`.
+            Do not edit, write, or create any files inside the git repository.
+          claude_args: >-
+            --max-turns 30
+            --allowedTools "Read,Glob,Grep,Bash(bin/sev:*),Bash(kubectl:*),Bash(docker:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(cat:*),Bash(ls:*),Bash(grep:*),Bash(awk:*),Bash(sed:*),Bash(jq:*),Bash(printf:*)"
+            --disallowedTools "Edit,Write,Bash(git push:*),Bash(gh pr merge:*),Bash(gh pr ready:*),Bash(gh pr review:*),Bash(gh pr edit:*)"
+
+      - name: Enforce reviewer guardrails
+        run: |
+          git fetch -q --no-tags --depth=1 origin main
+          go run ./hack/tools/factoryguard reviewer origin/main
+
+      - name: Clean up containers and kind clusters
+        if: always()
+        run: |
+          bin/sev stop --all || true
+          docker ps -a --filter label=dev.sevzero.managed --format '{{.Names}} {{.Status}}'
+          test -z "$(docker ps -aq --filter label=dev.sevzero.managed)"
+          if command -v kind >/dev/null 2>&1; then
+            test -z "$(kind get clusters 2>/dev/null)"
+          fi
