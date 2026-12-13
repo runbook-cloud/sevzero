@@ -21,7 +21,7 @@ make validate     # sev validate --all (needs Docker, kind, kubectl)
 make changed      # sev validate --since origin/main
 ```
 
-`make lint` uses local `golangci-lint`, `shellcheck`, `hadolint`, `actionlint`, and `check-jsonschema` when installed, and falls back to pinned tool versions or digest-pinned container images otherwise. CI validates scenarios affected by your diff (changed scenarios, scenarios using a changed add-on, or all scenarios when Go code, `go.mod`, or CI workflows change). Run `bin/sev validate --since origin/main --list` to preview what will run.
+`make lint` uses local `golangci-lint`, `shellcheck`, `hadolint`, `actionlint`, and `check-jsonschema` when installed, and falls back to pinned tool versions or digest-pinned container images otherwise. CI validates scenarios affected by your diff (changed scenarios, scenarios using a changed add-on, or all scenarios when Go code, `go.mod`, or `.github/workflows/ci.yml` changes; tests, other workflows, and non-validation packages are inert). Run `bin/sev validate --since origin/main --list` to preview what will run.
 
 Repository layout:
 

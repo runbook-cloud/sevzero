@@ -55,7 +55,7 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
 - **Offline grader suites:** 49 parallel Go test suites (`hack/offline-checks/`)
   exercise Kubernetes `check.sh` scripts against a stub `kubectl` state by state.
 - **Affected-only live CI:** `internal/scenario/affected` selects only scenarios
-  affected by a PR diff (or all 136 scenarios when shared Go code or workflows
+  affected by a PR diff (or all 136 scenarios when shared Go code or `ci.yml`
   change) and runs `sev validate` end-to-end.
 - **Supply chain:** Static `CGO_ENABLED=0` binaries signed with keyless Sigstore
   `cosign` (`*.sigstore.json`), SLSA build provenance (`*.intoto.jsonl`), and

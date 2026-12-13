@@ -212,8 +212,9 @@ needs Docker; k8s scenarios also need kind and kubectl.
   (`internal/scenario/affected`, applied by `hack/tools/ciplan`): a
   scenario whose own files changed, the scenarios whose scripts name a
   changed add-on as `_addons/<name>`, and every scenario when Go code,
-  `go.mod`, anything under `.github/` or a path the rules do not know
-  changed. Documentation, `quizzes/`, `spec/`, `.claude/`, `hack/` and the
+  `go.mod`, `.github/workflows/ci.yml` or a path the rules do not know
+  changed. Documentation, `quizzes/`, `spec/`, `.claude/`, `hack/`, test files,
+  the other workflows, `internal/{quiz,scorecard,history,mock}/` and the
   Makefile validate nothing. A file that several scenarios share outside
   an add-on makes the whole track run, so shared software goes into an
   add-on. A push to `main` is compared with the commit before it; `gh
