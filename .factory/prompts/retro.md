@@ -23,7 +23,7 @@ Do not add speculative best practices, style preferences, or one-off CI flake wo
 You may modify **only** the following paths (enforced after your run by `go run ./hack/tools/factoryguard retro origin/main`):
 
 - `CLAUDE.md` — under `## Rules that are not obvious from the code` only. State each rule plainly and end with the scenario or PR that taught it in parentheses.
-- `.claude/skills/*/references/shortcuts.md` and `.claude/skills/*/references/check-patterns.md` — every red-team escape becomes a shortcut entry in the corresponding track's `shortcuts.md`, and a pattern in `check-patterns.md` when generalisable.
+- `.claude/skills/*/references/shortcuts.md` and `.claude/skills/*/references/check-patterns.md` — every confirmed red-team escape becomes a shortcut entry in the corresponding track's `shortcuts.md` and a pattern in `check-patterns.md` when generalisable. In addition, record a follow-up requirement (or, when editing scenarios is in scope for a repair PR, ship directly) so every confirmed escape becomes a permanent `negative:` entry in the affected scenario's `checks.yaml` paired with the grader fix that makes the shortcut fail under `sev validate`.
 - `.factory/prompts/*.md` — tighten agent prompts where evidence shows a missed check or repeated agent mistake.
 - `.factory/metrics.jsonl` — append new JSONL event lines in schema format. Never rewrite, reorder, or delete existing lines, and do not duplicate events already recorded in `.factory/metrics.jsonl`.
 

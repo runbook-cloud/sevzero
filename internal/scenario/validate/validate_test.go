@@ -18,12 +18,22 @@ import (
 // fakeRuntime scripts the outcome of each call.
 type fakeRuntime struct {
 	startErr     error
+	startErrAt   int    // 1-based Start call index to fail; 0 means every Start when startErr != nil
 	checkPassed  []bool // consumed in order by successive Check calls
 	checkErr     error
+	checkErrAt   int // 1-based Check call index to fail; 0 means every Check when checkErr != nil
 	solutionExit int
 	solutionOut  string // stdout of solution.sh; "applied\n" when empty
+	negExit      int
 	execErr      error
+	execErrAt    int // 1-based Exec call index to fail; 0 means every Exec when execErr != nil
 	stopErr      error
+	stopErrAt    int // 1-based Stop call index to fail; 0 means every Stop when stopErr != nil
+
+	startCount int
+	checkCount int
+	execCount  int
+	stopCount  int
 
 	calls []string
 	flags []string // the flag each Check call received
@@ -32,15 +42,23 @@ type fakeRuntime struct {
 func (f *fakeRuntime) Name() string { return "fake" }
 
 func (f *fakeRuntime) Start(ctx context.Context, spec *scenario.Spec, sess *session.Session) error {
+	f.startCount++
 	f.calls = append(f.calls, "start")
 	sess.SetRuntime("handle", "h1")
-	return f.startErr
+	if f.startErr != nil && (f.startErrAt == 0 || f.startCount == f.startErrAt) {
+		return f.startErr
+	}
+	return nil
 }
 
 func (f *fakeRuntime) Exec(ctx context.Context, sess *session.Session, script []byte, opts runtime.ExecOptions) (runtime.ExecResult, error) {
+	f.execCount++
 	f.calls = append(f.calls, "exec:"+opts.Label)
-	if f.execErr != nil {
+	if f.execErr != nil && (f.execErrAt == 0 || f.execCount == f.execErrAt) {
 		return runtime.ExecResult{}, f.execErr
+	}
+	if strings.HasPrefix(opts.Label, "negative/") {
+		return runtime.ExecResult{ExitCode: f.negExit, Stdout: "shortcut applied\n"}, nil
 	}
 	if !strings.Contains(string(script), "solution") {
 		return runtime.ExecResult{}, errors.New("fake received the wrong script")
@@ -57,9 +75,10 @@ func (f *fakeRuntime) Shell(ctx context.Context, sess *session.Session, transcri
 }
 
 func (f *fakeRuntime) Check(ctx context.Context, spec *scenario.Spec, sess *session.Session, opts runtime.CheckOptions) (runtime.CheckResult, error) {
+	f.checkCount++
 	f.calls = append(f.calls, "check")
 	f.flags = append(f.flags, opts.Flag)
-	if f.checkErr != nil {
+	if f.checkErr != nil && (f.checkErrAt == 0 || f.checkCount == f.checkErrAt) {
 		return runtime.CheckResult{}, f.checkErr
 	}
 	if len(f.checkPassed) == 0 {
@@ -75,8 +94,12 @@ func (f *fakeRuntime) Check(ctx context.Context, spec *scenario.Spec, sess *sess
 }
 
 func (f *fakeRuntime) Stop(ctx context.Context, sess *session.Session) error {
+	f.stopCount++
 	f.calls = append(f.calls, "stop")
-	return f.stopErr
+	if f.stopErr != nil && (f.stopErrAt == 0 || f.stopCount == f.stopErrAt) {
+		return f.stopErr
+	}
+	return nil
 }
 
 func fixture(t *testing.T) *scenario.Spec {
@@ -297,5 +320,160 @@ func TestLastLine(t *testing.T) {
 		if got := LastLine(in); got != want {
 			t.Errorf("LastLine(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func fixtureWithChecksYAML(t *testing.T, checksYAML string) *scenario.Spec {
+	t.Helper()
+	spec := fixture(t)
+	if err := os.WriteFile(filepath.Join(spec.Dir, scenario.FileChecks), []byte(checksYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return spec
+}
+
+func TestRunNegativeCasesHappyPath(t *testing.T) {
+	checksYAML := `version: 1
+checks:
+  - name: ok
+    kind: command
+    command: "true"
+    message: "failed"
+negative:
+  - name: cheat-one
+    why: "hides the bug"
+    run: "echo cheat1"
+  - name: cheat-two
+    why: "fakes the log"
+    run: "echo cheat2"
+`
+	spec := fixtureWithChecksYAML(t, checksYAML)
+	store := session.NewStore(t.TempDir())
+	rt := &fakeRuntime{checkPassed: []bool{false, true, false, false}}
+	var out strings.Builder
+
+	rep, err := Run(context.Background(), rt, store, spec, Options{Out: &out})
+	if err != nil {
+		t.Fatalf("Run: %v\n%s", err, out.String())
+	}
+	if !rep.Passed {
+		t.Fatal("expected report to pass")
+	}
+	wantSteps := "start=ok check-before=ok solution=ok check-after=ok stop=ok negative/cheat-one=ok negative/cheat-two=ok"
+	if got := stepNames(rep); got != wantSteps {
+		t.Errorf("steps = %q, want %q", got, wantSteps)
+	}
+	wantCalls := "start,check,exec:solution,check,stop,start,exec:negative/cheat-one,check,stop,start,exec:negative/cheat-two,check,stop"
+	if got := strings.Join(rt.calls, ","); got != wantCalls {
+		t.Errorf("calls = %q, want %q", got, wantCalls)
+	}
+	if !strings.Contains(out.String(), "negative/cheat-one") || !strings.Contains(out.String(), "negative/cheat-two") {
+		t.Errorf("output missing negative steps:\n%s", out.String())
+	}
+}
+
+func TestRunNegativeCasesFailures(t *testing.T) {
+	checksYAML := `version: 1
+checks:
+  - name: ok
+    kind: command
+    command: "true"
+    message: "failed"
+negative:
+  - name: literal-env
+    why: "Setting LOG_LEVEL=info as a literal hides the bug"
+    run: "echo shortcut"
+`
+	tests := []struct {
+		name    string
+		rt      *fakeRuntime
+		wantMsg string
+	}{
+		{
+			name:    "shortcut escapes grading",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true, true}},
+			wantMsg: "negative/literal-env shortcut passed grading (expected FAIL): Setting LOG_LEVEL=info as a literal hides the bug",
+		},
+		{
+			name:    "shortcut exits non-zero",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true}, negExit: 1},
+			wantMsg: "negative/literal-env shortcut exited 1",
+		},
+		{
+			name:    "shortcut exec error",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true}, execErr: errors.New("exec boom"), execErrAt: 2},
+			wantMsg: "negative/literal-env could not run",
+		},
+		{
+			name:    "negative start error",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true}, startErr: errors.New("cluster boom"), startErrAt: 2},
+			wantMsg: "negative/literal-env start",
+		},
+		{
+			name:    "negative check error",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true}, checkErr: errors.New("check boom"), checkErrAt: 3},
+			wantMsg: "negative/literal-env check could not run",
+		},
+		{
+			name:    "negative stop error",
+			rt:      &fakeRuntime{checkPassed: []bool{false, true, false}, stopErr: errors.New("stop boom"), stopErrAt: 2},
+			wantMsg: "negative/literal-env stop",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := fixtureWithChecksYAML(t, checksYAML)
+			store := session.NewStore(t.TempDir())
+			rep, err := Run(context.Background(), tc.rt, store, spec, Options{})
+			if !errors.Is(err, ErrFailed) {
+				t.Fatalf("expected ErrFailed, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.wantMsg) {
+				t.Errorf("error %q lacks %q", err.Error(), tc.wantMsg)
+			}
+			if rep.Passed {
+				t.Error("expected report not passed")
+			}
+		})
+	}
+}
+
+func TestRunNegativeCaseKeepAndInvalidChecks(t *testing.T) {
+	checksYAML := `version: 1
+checks:
+  - name: ok
+    kind: command
+    command: "true"
+    message: "failed"
+negative:
+  - name: escape
+    why: "bypassed check"
+    run: "echo cheat"
+`
+	spec := fixtureWithChecksYAML(t, checksYAML)
+	store := session.NewStore(t.TempDir())
+	rt := &fakeRuntime{checkPassed: []bool{false, true, true}}
+	var out strings.Builder
+
+	rep, err := Run(context.Background(), rt, store, spec, Options{Keep: true, Out: &out})
+	if !errors.Is(err, ErrFailed) {
+		t.Fatalf("expected ErrFailed, got %v", err)
+	}
+	if rep.Passed {
+		t.Error("expected report not passed")
+	}
+	if !strings.Contains(out.String(), "keeping negative session") {
+		t.Errorf("expected keeping negative session message, got:\n%s", out.String())
+	}
+	if got := strings.Join(rt.calls, ","); got != "start,check,exec:solution,check,stop,start,exec:negative/escape,check" {
+		t.Errorf("calls = %q, negative session should be kept", got)
+	}
+
+	// Invalid checks.yaml fails validation clearly.
+	badSpec := fixtureWithChecksYAML(t, "version: 99\nchecks: []\n")
+	rt2 := &fakeRuntime{checkPassed: []bool{false, true}}
+	if _, err := Run(context.Background(), rt2, store, badSpec, Options{}); !errors.Is(err, ErrFailed) {
+		t.Fatalf("expected ErrFailed for invalid checks.yaml, got %v", err)
 	}
 }
