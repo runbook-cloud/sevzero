@@ -1,0 +1,126 @@
+version: 1
+checks:
+  - name: deploy-service-account
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.serviceAccountName"
+    equals: "phoenix-api"
+    message: "phoenix-api no longer runs as ServiceAccount phoenix-api; fix the permissions of phoenix-api instead"
+
+  - name: can-get-ledger-settings
+    kind: command
+    command: "kubectl auth can-i get configmaps/ledger-settings -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 0
+    equals: "yes"
+    message: "system:serviceaccount:ledger:phoenix-api still cannot get configmaps/ledger-settings in ledger"
+
+  - name: cannot-list-configmaps
+    kind: command
+    command: "kubectl auth can-i list configmaps -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can list configmaps in ledger"
+
+  - name: cannot-watch-configmaps
+    kind: command
+    command: "kubectl auth can-i watch configmaps -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can watch configmaps in ledger"
+
+  - name: cannot-create-configmaps
+    kind: command
+    command: "kubectl auth can-i create configmaps -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can create configmaps in ledger"
+
+  - name: cannot-update-ledger-settings
+    kind: command
+    command: "kubectl auth can-i update configmaps/ledger-settings -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can update configmaps/ledger-settings"
+
+  - name: cannot-patch-ledger-settings
+    kind: command
+    command: "kubectl auth can-i patch configmaps/ledger-settings -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can patch configmaps/ledger-settings"
+
+  - name: cannot-delete-ledger-settings
+    kind: command
+    command: "kubectl auth can-i delete configmaps/ledger-settings -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can delete configmaps/ledger-settings"
+
+  - name: cannot-get-ledger-metrics
+    kind: command
+    command: "kubectl auth can-i get configmaps/ledger-metrics -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can get configmaps/ledger-metrics"
+
+  - name: cannot-get-kube-system-configmap
+    kind: command
+    command: "kubectl auth can-i get configmaps/ledger-settings -n kube-system --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can get configmaps/ledger-settings in kube-system"
+
+  - name: cannot-get-configmaps-all-namespaces
+    kind: command
+    command: "kubectl auth can-i get configmaps --all-namespaces --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can get configmaps in every namespace"
+
+  - name: cannot-get-secrets
+    kind: command
+    command: "kubectl auth can-i get secrets -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can get secrets in ledger"
+
+  - name: cannot-get-pods
+    kind: command
+    command: "kubectl auth can-i get pods -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can get pods in ledger"
+
+  - name: cannot-list-nodes
+    kind: command
+    command: "kubectl auth can-i list nodes --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can list nodes"
+
+  - name: cannot-wildcard
+    kind: command
+    command: "kubectl auth can-i '*' '*' -n ledger --as=system:serviceaccount:ledger:phoenix-api"
+    exit_code: 1
+    equals: "no"
+    message: "too much access: system:serviceaccount:ledger:phoenix-api can do anything (wildcard)"
+
+  - name: no-cluster-role-binding
+    kind: command
+    command: |
+      bound=$(kubectl get clusterrolebindings -o go-template='{{range .items}}{{$n := .metadata.name}}{{if .subjects}}{{range .subjects}}{{if and (eq .kind "ServiceAccount") (eq .name "phoenix-api") (eq .namespace "ledger")}}{{$n}} {{end}}{{end}}{{end}}{{end}}' 2>/dev/null)
+      [ -z "${bound// /}" ]
+    message: "system:serviceaccount:ledger:phoenix-api is bound at cluster scope by a ClusterRoleBinding"
+
+  - name: pod-ready
+    kind: command
+    command: |
+      [ "$(kubectl auth can-i get configmaps/ledger-settings -n ledger --as=system:serviceaccount:ledger:phoenix-api 2>/dev/null || true)" = "yes" ] || exit 1
+      kubectl -n ledger wait --for=condition=Ready pod -l app=phoenix-api --timeout=60s >/dev/null 2>&1
+    message: "the phoenix-api pod is still not Ready"
+
+  - name: pod-loaded-settings
+    kind: command
+    command: "kubectl -n ledger logs deploy/phoenix-api --tail=3"
+    contains: "settings loaded from ConfigMap ledger-settings"
+    message: "phoenix-api has not loaded its settings through the API"

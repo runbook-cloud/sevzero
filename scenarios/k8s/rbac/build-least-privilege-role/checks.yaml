@@ -1,0 +1,224 @@
+version: 1
+checks:
+  - name: namespace-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Namespace ledger is missing or was recreated; leave it untouched"
+
+  - name: configmap-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap app-settings -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "ConfigMap app-settings in ledger was recreated or deleted; leave it untouched"
+
+  - name: configmap-log-level
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap app-settings -o json"
+    path: "data.log_level"
+    equals: "info"
+    message: "ConfigMap app-settings in ledger was modified; leave it untouched"
+
+  - name: configmap-refresh-seconds
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get configmap app-settings -o json"
+    path: "data.refresh_seconds"
+    equals: "30"
+    message: "ConfigMap app-settings in ledger was modified; leave it untouched"
+
+  - name: secret-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get secret db-credentials -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Secret db-credentials in ledger was recreated or deleted; leave it untouched"
+
+  - name: secret-username
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get secret db-credentials -o json"
+    path: "data.username"
+    not_empty: true
+    message: "Secret db-credentials in ledger is missing username; leave it untouched"
+
+  - name: secret-password
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get secret db-credentials -o json"
+    path: "data.password"
+    not_empty: true
+    message: "Secret db-credentials in ledger is missing password; leave it untouched"
+
+  - name: serviceaccount-exists
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get serviceaccount config-reader >/dev/null"
+    message: "ServiceAccount config-reader does not exist in namespace ledger"
+
+  - name: role-exists
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get role config-reader >/dev/null"
+    message: "Role config-reader does not exist in namespace ledger"
+
+  - name: rolebinding-ref-kind
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get rolebinding config-reader -o json"
+    path: "roleRef.kind"
+    equals: "Role"
+    message: "RoleBinding config-reader must reference Role/config-reader"
+
+  - name: rolebinding-ref-name
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get rolebinding config-reader -o json"
+    path: "roleRef.name"
+    equals: "config-reader"
+    message: "RoleBinding config-reader must reference Role/config-reader"
+
+  - name: rolebinding-subject
+    kind: command
+    command: |
+      has_subject=$(kubectl --request-timeout=20s -n ledger get rolebinding config-reader -o jsonpath='{range .subjects[*]}{.kind}{"|"}{.name}{"|"}{.namespace}{"\n"}{end}' 2>/dev/null \
+        | awk -F'|' '$1 == "ServiceAccount" && $2 == "config-reader" && ($3 == "ledger" || $3 == "") { print "yes"; exit }')
+      [ "$has_subject" = "yes" ]
+    message: "RoleBinding config-reader does not bind ServiceAccount config-reader in namespace ledger"
+
+  - name: can-get-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 0
+    equals: "yes"
+    message: "ServiceAccount config-reader cannot get configmaps in ledger"
+
+  - name: can-list-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i list configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 0
+    equals: "yes"
+    message: "ServiceAccount config-reader cannot list configmaps in ledger"
+
+  - name: cannot-create-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i create configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can create configmaps in ledger"
+
+  - name: cannot-update-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i update configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can update configmaps in ledger"
+
+  - name: cannot-delete-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i delete configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can delete configmaps in ledger"
+
+  - name: cannot-patch-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i patch configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can patch configmaps in ledger"
+
+  - name: cannot-watch-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i watch configmaps -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can watch configmaps in ledger"
+
+  - name: cannot-get-secrets
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get secrets -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can get secrets in ledger"
+
+  - name: cannot-list-secrets
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i list secrets -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can list secrets in ledger"
+
+  - name: cannot-get-pods
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get pods -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can get pods in ledger"
+
+  - name: cannot-get-configmaps-default
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get configmaps -n default --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can get configmaps in default"
+
+  - name: cannot-get-configmaps-all-namespaces
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get configmaps --all-namespaces --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can get configmaps across all namespaces"
+
+  - name: cannot-wildcard
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i '*' '*' -n ledger --as=system:serviceaccount:ledger:config-reader"
+    exit_code: 1
+    equals: "no"
+    message: "too much: ServiceAccount config-reader can do anything in ledger (wildcard)"
+
+  - name: default-sa-cannot-get-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i get configmaps -n ledger --as=system:serviceaccount:ledger:default"
+    exit_code: 1
+    equals: "no"
+    message: "the default ServiceAccount in ledger can read configmaps; bind permissions only to config-reader"
+
+  - name: default-sa-cannot-list-configmaps
+    kind: command
+    command: "kubectl --request-timeout=20s auth can-i list configmaps -n ledger --as=system:serviceaccount:ledger:default"
+    exit_code: 1
+    equals: "no"
+    message: "the default ServiceAccount in ledger can list configmaps; bind permissions only to config-reader"
+
+  - name: deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy config-watcher -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment config-watcher does not exist or does not have replicas=1 in namespace ledger"
+
+  - name: deploy-service-account
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy config-watcher -o json"
+    path: "spec.template.spec.serviceAccountName"
+    equals: "config-reader"
+    message: "Deployment config-watcher does not use serviceAccountName config-reader"
+
+  - name: deploy-automount-token
+    kind: command
+    command: |
+      kubectl --request-timeout=20s -n ledger get deploy config-watcher >/dev/null 2>&1 || exit 1
+      pod_automount=$(kubectl --request-timeout=20s -n ledger get deploy config-watcher -o jsonpath='{.spec.template.spec.automountServiceAccountToken}' 2>/dev/null)
+      sa_automount=$(kubectl --request-timeout=20s -n ledger get serviceaccount config-reader -o jsonpath='{.automountServiceAccountToken}' 2>/dev/null)
+      if [ "$pod_automount" = "false" ] || { [ -z "$pod_automount" ] && [ "$sa_automount" = "false" ]; }; then
+        exit 1
+      fi
+    message: "Deployment config-watcher disables automountServiceAccountToken; it must be true"
+
+  - name: deploy-rolled-out
+    kind: command
+    command: |
+      kubectl --request-timeout=20s -n ledger get deploy config-watcher >/dev/null 2>&1 || exit 1
+      kubectl -n ledger rollout status deploy/config-watcher --timeout=45s >/dev/null 2>&1 || exit 1
+      line=$(kubectl --request-timeout=20s -n ledger get deploy config-watcher -o jsonpath='{.spec.replicas}{"|"}{.status.updatedReplicas}{"|"}{.status.readyReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.replicas}' 2>/dev/null)
+      IFS='|' read -r want updated ready available total <<EOT
+      $line
+      EOT
+      [ "$want" = "1" ] && [ "$updated" = "1" ] && [ "$ready" = "1" ] && [ "$available" = "1" ] && [ "$total" = "1" ]
+    message: "Deployment config-watcher is not 1/1 Ready"
