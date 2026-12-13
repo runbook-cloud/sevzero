@@ -8,7 +8,8 @@ A scenario lives at `scenarios/<track>/<topic>/<name>/`, where the directory pat
 |---|---|---|
 | `scenario.yaml` | all | Metadata, brief, hints, declared privileges, exam tags. |
 | `setup.sh` | all | Creates the initial scenario state after provisioning. |
-| `check.sh` | all | Grades the environment. Exit `0` pass, `1` fail. |
+| `check.sh` | all | Shell grader. Exit `0` pass, `1` fail. Required unless `checks.yaml` is present. |
+| `checks.yaml` | all | Declarative Go grader (`internal/grader`). Can replace or complement `check.sh`. |
 | `solution.sh` | all | Reference fix used only by `sev validate`. Never copied into the environment. |
 | `Dockerfile` | linux | Builds the scenario image. Must set a non-root `USER` and provide `bash`. |
 | `cluster.yaml` | k8s | kind cluster config. Pin the node image by digest. |
@@ -130,6 +131,56 @@ Scripts stream to `bash -s` over stdin and are never written into the container 
 | `solution.sh` | fixed | error | error | 3m |
 
 `check.sh` must be idempotent, read-only, print one actionable `FAIL: <reason>` line per failure, and print `PASS` when clean. Reject shortcuts that hide symptoms by weakening security or destroying evidence: `chmod 777`, world-writable files, stopping required services, deleting required data, `cluster-admin` or wildcard RBAC, over-permissive NetworkPolicies or capabilities, plaintext secrets left beside a Secret, or restarted pods/processes and missing evidence in `ctf`.
+
+## Declarative checks (`checks.yaml`)
+
+A scenario may grade with `checks.yaml` (evaluated in Go by `internal/grader` across docker, kind, and vm runtimes), with `check.sh`, or with both. When both files exist, `sev check` runs `checks.yaml` first and then `check.sh`, combining their output and passing only when both succeed.
+
+```yaml
+version: 1
+checks:
+  - name: deploy-ready
+    kind: json_path
+    step: 1                                       # optional; 1-based guided step number
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: "status.availableReplicas"
+    gte: 2
+    message: "phoenix-api needs at least 2 available replicas"
+
+  - name: nonce-preserved
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-api -o json"
+    path: 'metadata.annotations["sevzero.dev/nonce"]'
+    equals: "${SEV_NONCE}"
+    message: "deployment phoenix-api was recreated instead of edited"
+```
+
+Top-level fields are `version` (`1` or omitted) and a non-empty `checks` list. Every check requires `name`, `kind`, and `message` (emitted as `FAIL: <message> (<detail>)` on failure).
+
+### Supported kinds
+
+| Kind | Required fields | Behavior and kind-specific fields |
+|---|---|---|
+| `command` | `command` | Runs `command` in the scenario environment. Verifies exit code (`exit_code`, default `0`) and applies string assertions to trimmed stdout. |
+| `json_path` | `command`, `path` | Runs `command` (must exit `0`), parses stdout as JSON, and resolves `path`. Supports dot keys (`spec.replicas`), quoted bracket keys (`metadata.annotations["sevzero.dev/nonce"]`), array indices (`containers[0].image`), and optional `$.` prefix. Supports `not_empty`, `empty`, numeric bounds (`gte`, `lte`, `gt`, `lt`), and string assertions on the stringified value. |
+| `file` | `file_path` | Reads `file_path` inside the environment. Checks presence by default, or absence when `not_exists: true` or `exists: false`. Applies string assertions to file contents. |
+| `http` | `url` | Runs `curl` inside the environment (`timeout_seconds`, default `5`). Verifies HTTP status (`status_code`, default `200`) and applies string assertions to the response body. |
+
+### Shared string assertions
+
+All four kinds accept optional string assertions (`equals`, `not_equals`, `contains`, `not_contains`, `regex`). All specified assertions on a check must match.
+
+### Environment variables (`${SEV_*}`)
+
+The grader receives the same `SEV_*` environment variables as `check.sh` (`SEV_NONCE`, `SEV_SESSION_ID`, `SEV_SCENARIO_ID`, `SEV_FLAG`, plus `KUBECONFIG`, `SEV_CLUSTER`, and `SEV_SCENARIO_DIR` on `k8s`). Commands inherit these variables in the shell environment. In addition, the grader expands `${VAR}` references in `equals`, `not_equals`, `contains`, `not_contains`, `regex`, `file_path`, `url`, and `message`; unreferenced or unset variables remain literal.
+
+### Guided steps (`step:`)
+
+For `type: guided` scenarios, setting `step: <N>` (1-indexed) on a check causes the grader to emit `STEP <N>: PASS` or `STEP <N>: FAIL` in its output, matching the `check.sh` guided contract consumed by `sev check`.
+
+### Anti-shortcut standard
+
+`checks.yaml` is held to the same four-part grading standard as `check.sh`: symptom gone, root cause fixed rather than hidden, collateral intact, and no forgeable signals trusted on their own (pair `${SEV_NONCE}` with an unforgeable fact such as a UID hash or manifest-verified image and command).
 
 ## Add-ons
 
