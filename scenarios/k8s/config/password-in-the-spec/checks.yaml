@@ -1,0 +1,112 @@
+version: 1
+checks:
+  - name: deploy-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-api is not the one that was deployed (recreated or missing); edit it in place"
+
+  - name: deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "phoenix-api's replicas were changed; it must run 1 replica"
+
+  - name: deploy-image
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}'"
+    equals: "quay.io/curl/curl:8.22.0"
+    message: "phoenix-api's container image was changed"
+
+  - name: password-not-in-deploy
+    kind: command
+    command: |
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | shasum -a 256)
+      fi
+      expected="pw-$(printf '%s' "$digest" | cut -c1-20)"
+      ! kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json 2>/dev/null | grep -F "$expected" >/dev/null
+    message: "the password is still readable in the Deployment (kubectl -n ledger get deploy phoenix-api -o yaml)"
+
+  - name: password-not-in-configmaps
+    kind: command
+    command: |
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | shasum -a 256)
+      fi
+      expected="pw-$(printf '%s' "$digest" | cut -c1-20)"
+      ! kubectl --request-timeout=20s -n ledger get configmap -o json 2>/dev/null | grep -F "$expected" >/dev/null
+    message: "the password is now in a ConfigMap, which is as readable as the Deployment was; it belongs in a Secret"
+
+  - name: secret-exists
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get secret phoenix-db >/dev/null 2>&1"
+    message: "there is no Secret phoenix-db in ledger"
+
+  - name: secret-has-password-key
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get secret phoenix-db -o json"
+    path: "data.password"
+    not_empty: true
+    message: "Secret phoenix-db has no key 'password'"
+
+  - name: secret-password-value
+    kind: command
+    command: |
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | shasum -a 256)
+      fi
+      expected="pw-$(printf '%s' "$digest" | cut -c1-20)"
+      stored=$(kubectl --request-timeout=20s -n ledger get secret phoenix-db -o go-template='{{index .data "password" | base64decode}}' 2>/dev/null)
+      [ "$stored" = "$expected" ]
+    message: "Secret phoenix-db holds a different password; the value was not to change"
+
+  - name: secret-password-no-trailing-newline
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get secret phoenix-db -o go-template='{{index .data \"password\" | base64decode | len}}'"
+    equals: "23"
+    message: "the password in Secret phoenix-db has the wrong byte length (expected 23): a trailing newline came along (echo without -n?)"
+
+  - name: env-secret-ref-name
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"DB_PASSWORD\")].valueFrom.secretKeyRef.name}'"
+    equals: "phoenix-db"
+    message: "DB_PASSWORD must come from valueFrom.secretKeyRef with name phoenix-db"
+
+  - name: env-secret-ref-key
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"DB_PASSWORD\")].valueFrom.secretKeyRef.key}'"
+    equals: "password"
+    message: "DB_PASSWORD must come from valueFrom.secretKeyRef with key password"
+
+  - name: deploy-rolled-out
+    kind: command
+    command: |
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=45s >/dev/null 2>&1 || exit 1
+      line=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}{"|"}{.status.updatedReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.replicas}' 2>/dev/null)
+      IFS='|' read -r want updated available total <<EOT
+      $line
+      EOT
+      [ -n "$want" ] && [ "$updated" = "$want" ] && [ "$available" = "$want" ] && [ "$total" = "$want" ]
+    message: "phoenix-api has not finished rolling out (kubectl -n ledger get pods; kubectl -n ledger describe pod -l app=phoenix-api)"
+
+  - name: container-has-password
+    kind: command
+    command: |
+      if command -v sha256sum >/dev/null 2>&1; then
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | sha256sum)
+      else
+        digest=$(printf '%s:db-password' "$SEV_NONCE" | shasum -a 256)
+      fi
+      expected="pw-$(printf '%s' "$digest" | cut -c1-20)"
+      inside=$(kubectl --request-timeout=20s -n ledger exec deploy/phoenix-api -c api -- sh -c 'printf %s "$DB_PASSWORD"' 2>/dev/null)
+      [ "$inside" = "$expected" ]
+    message: "the running container does not have the password in DB_PASSWORD"
