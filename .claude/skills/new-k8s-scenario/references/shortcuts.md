@@ -102,3 +102,31 @@ Capture the flag
   print the success line without writing to the volume: check that the
   data file exists on the volume and that the command is the manifest's
   (`storage/unbound-claim`, PR 122).
+
+Declarative checks (`checks.yaml`)
+- **Fake objects:** satisfy a `json_path` or `equals` check with a decoy
+  object, or delete and recreate a Deployment so `metadata.generation`
+  returns to `1` (`networking/no-endpoints`), or copy a readable
+  `ledger.internal/instance` annotation onto a recreated resource when no
+  UID hash is checked (`probes/broken-liveness-loop`,
+  `security/build-hardened-pod`).
+- **Wrong place:** create the expected object in another namespace, or
+  spin up a pod with the matching label (`app=phoenix-api`) that is not
+  owned by the Deployment's ReplicaSet (`probes/broken-liveness-loop`,
+  `security/build-hardened-pod`).
+- **Field, not behaviour:** match the asserted spec fields (`spec.hard`,
+  `livenessProbe.httpGet`, `securityContext`) without fixing live
+  behaviour, or keep the expected fields while replacing the container
+  image or command with a dummy sleep loop (`resources/over-quota`,
+  `security/build-hardened-pod`).
+- **Readiness gaming:** satisfy an `availableReplicas >= 1` or "any pod
+  Ready" retry loop with a stray pod or a container that never runs the
+  real workload (`resources/over-quota`, `probes/broken-liveness-loop`).
+- **Log spoofing:** make `kubectl logs deploy/phoenix-web --tail=1`
+  emit the expected success line (`ok: phoenix-api answered`) from a
+  modified or recreated caller instead of repairing the Service
+  (`networking/no-endpoints`).
+- **Timing:** pass during a short `for`/`while` retry window (for
+  example a 10-iteration `availableReplicas` or `logs --tail=1` loop)
+  and break immediately after (`networking/no-endpoints`,
+  `resources/over-quota`).

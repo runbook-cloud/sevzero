@@ -336,3 +336,38 @@ Deleting and re-applying an object gives generation 1 again, so a
 replacement. Grade the nonce and the stored hash of the original UID, and
 the command and image against the manifest; for a caller, read its log
 from the pod recorded at setup (PR 122, `networking/no-endpoints`).
+
+## Declarative checks (`checks.yaml`)
+
+`internal/grader` evaluates `checks.yaml` with `json_path`, `command`,
+`file`, and `http` checks, expanding `${SEV_*}` in assertion values and
+passing them into `command` shells. Keep declarative checks resistant to
+the same shortcuts as `check.sh`:
+
+- **Use `json_path` for single-field invariants, `command` for ownership
+  and live proofs.** Quote dotted keys in bracket notation (such as
+  `metadata.annotations["ledger.internal/instance"]` in
+  `probes/broken-liveness-loop` or `spec.hard["requests.memory"]` in
+  `resources/over-quota`). Use `command` whenever you need to resolve
+  owner chains, combine pod and container fields, or probe live
+  behaviour.
+- **Pair spec checks with live kernel or HTTP proofs.** In
+  `security/build-hardened-pod/checks.yaml`, `json_path` assertions on
+  `readOnlyRootFilesystem`, `allowPrivilegeEscalation`, and
+  `capabilities.drop` are paired with `command` checks that resolve the
+  active ReplicaSet's single non-terminating pod and verify
+  `/proc/1/status` (`Uid`, `CapEff`, `CapBnd`, `NoNewPrivs`, `Seccomp`),
+  read-only `/`, and writable `/tmp/ready`. In
+  `probes/broken-liveness-loop/checks.yaml`, `livenessProbe.httpGet`
+  checks are paired with a 0-restart Ready check and a live
+  `kubectl get --raw /api/v1/namespaces/ledger/pods/${pod}:8080/proxy/healthz`
+  probe.
+- **Close decoy-pod and log-spoofing gaps.** A `command` loop that polls
+  `availableReplicas` (`resources/over-quota`) or `logs --tail=1`
+  (`networking/no-endpoints`) must be paired with image/command
+  assertions, Ready EndpointSlices, and non-forgeable identity
+  (`${SEV_NONCE}` plus a stored UID hash) so a recreated caller or stray
+  pod cannot spoof the signal.
+- **Keep `command` blocks macOS/bash 3.2 portable.** Every `command` in a
+  k8s `checks.yaml` runs on the host, so follow the same `kubectl`-only,
+  no-`jq`, no-`| grep -q`, BSD-safe rules as `check.sh`.

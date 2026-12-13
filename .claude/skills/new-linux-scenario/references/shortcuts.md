@@ -110,3 +110,31 @@ Config files
   running worker, so pair it with a process fact the trainee cannot
   forge (start time relative to PID 1) (`linux/config/invisible-character`,
   PR 122).
+
+Declarative checks (`checks.yaml`)
+- **Fake objects:** write a fresh timestamp into
+  `/var/lib/ledger/status/worker.status` (`config/invisible-character`)
+  or drop a hand-crafted `snap-*.txt` starting with `phoenix-snapshot v1`
+  into `/var/lib/ledger/snapshots` (`scheduling/works-by-hand`) without
+  fixing the underlying worker or scheduled job.
+- **Wrong place:** copy the release files into `/etc/ledger/active/`
+  instead of symlinking them, recreate `/etc/ledger/releases/v1.9` so
+  old links resolve, or leave extra dangling symlinks in
+  `/etc/ledger/active` (`files/fix-broken-symlinks`).
+- **Field, not behaviour:** satisfy `kind: file` regex or `contains`
+  assertions on `/etc/ledger/worker.env`,
+  `/usr/local/lib/ledger/phoenix-worker`, or
+  `/etc/tickd/jobs.d/phoenix-snapshot.job` while breaking the live
+  script or leaving the worker stopped (`config/invisible-character`,
+  `scheduling/works-by-hand`).
+- **Readiness gaming:** restart `tickd` with `TICKD_INSTANCE=$SEV_NONCE`
+  copied from `/proc/<pid>/environ`, or `SIGSTOP` the real worker while
+  a helper loop keeps refreshing the status file
+  (`scheduling/works-by-hand`, `config/invisible-character`).
+- **Log spoofing:** append a forged `job=phoenix-snapshot ... exit=0`
+  line with the current timestamp to `/var/log/tickd/tickd.log` to pass
+  a `tail -n1` log check (`scheduling/works-by-hand`).
+- **Timing:** pass during a short `for _ in $(seq 1 5)` / `seq 1 8`
+  freshness poll with a one-off status write or manual snapshot that
+  goes stale right after (`config/invisible-character`,
+  `scheduling/works-by-hand`).
