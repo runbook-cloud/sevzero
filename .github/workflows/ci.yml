@@ -73,13 +73,12 @@ jobs:
         run: make pipes
       - name: hadolint
         run: |
-          for f in $(git ls-files '*Dockerfile'); do
-            echo "$f"
-            # hadolint v2.14.0
-            docker run --rm -i \
-              hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e \
-              hadolint - < "$f"
-          done
+          mapfile -t dockerfiles < <(git ls-files '*Dockerfile')
+          printf '%s\n' "${dockerfiles[@]}"
+          # hadolint v2.14.0
+          docker run --rm -v "$PWD:/repo:ro" --workdir /repo \
+            hadolint/hadolint@sha256:27086352fd5e1907ea2b934eb1023f217c5ae087992eb59fde121dce9c9ff21e \
+            hadolint "${dockerfiles[@]}"
       - name: actionlint
         run: |
           # actionlint v1.7.7
@@ -152,6 +151,11 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+      - name: Cache offline-checks jp binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: hack/offline-checks/jp/jp
+          key: offline-checks-jp-${{ runner.os }}-${{ hashFiles('hack/offline-checks/build-jp.sh', 'hack/offline-checks/jp/go.mod', 'hack/offline-checks/jp/main.go') }}
       - name: Run offline check.sh tests
         run: hack/offline-checks/run.sh
 
@@ -201,6 +205,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
         run: go run ./hack/tools/ciplan
+      - name: Upload built sev binary for validate shards
+        if: steps.plan.outputs.count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sev-linux-amd64
+          path: bin/sev
+          retention-days: 1
 
   validate:
     name: sev validate (${{ matrix.shard }})
@@ -225,10 +236,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Download built sev binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-          check-latest: true
+          name: sev-linux-amd64
+          path: bin
+      - name: Mark sev binary executable
+        run: chmod +x bin/sev
       - name: Install kind and kubectl (pinned and checksummed)
         if: ${{ !startsWith(matrix.shard, 'linux') }}
         run: |
@@ -242,8 +256,6 @@ jobs:
           kubectl version --client
           docker version --format '{{.Server.Version}}'
           docker buildx version
-      - name: Build sev
-        run: go build -o bin/sev ./cmd/sev
       - name: Validate the scenarios of this runner
         env:
           IDS: ${{ matrix.ids }}
