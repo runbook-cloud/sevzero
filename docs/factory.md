@@ -18,10 +18,20 @@ The factory separates work into an **inner loop** (building and adversarially ve
 | Agent | Role | Workflow | Prompt | Active in |
 |---|---|---|---|---|
 | **Agent A (Builder)** | Authors a scenario or fix from an approved issue, runs `make lint test` and `bin/sev validate`, opens a draft PR on `factory/*`, and self-repairs up to 2 CI failures before labelling `factory:stuck`. | `.github/workflows/factory-build.yml` | `.factory/prompts/builder.md` | Phase 2 |
-| **Agent B (Red-team reviewer)** | Fresh-context adversarial reviewer. Starts each changed scenario, runs all applicable `shortcuts.md` attempts plus at least 3 novel escapes, audits against `CLAUDE.md`, posts one comment-only review, labels `factory:escape` on any pass. | `.github/workflows/factory-review.yml` | `.factory/prompts/red-team.md` | Phase 1 |
+| **Agent B (Red-team reviewer)** | Fresh-context adversarial reviewer. In PR review mode, starts each changed scenario, runs all applicable `shortcuts.md` attempts plus at least 3 novel escapes, audits against `CLAUDE.md`, posts one comment-only review, and labels `factory:escape` on any pass. In community escape triage mode, reproduces maintainer-approved `escape:reported` issues inside the scenario sandbox and labels `escape:reproduced` or `escape:not-reproduced`. | `.github/workflows/factory-review.yml` | `.factory/prompts/red-team.md` | Phase 1 |
 | **Agent C (Retro / planner)** | Reads closed factory PRs, maintainer review comments, `redteam.jsonl` artifacts, and reverts on `main`. Updates `CLAUDE.md`, skill references, prompts, and `.factory/metrics.jsonl` via a `factory:learning` PR, and files up to 3 `factory:proposed` gap issues on weekly runs. | `.github/workflows/factory-retro.yml` | `.factory/prompts/retro.md` | Phase 1 (learning), Phase 3 (planning) |
 
 Agent B runs in a completely fresh session with no shared conversation state from the author. Its sole goal is to make `check.sh` exit 0 without a real fix.
+
+### Community escape triage
+
+Community users can report grader shortcuts through `.github/ISSUE_TEMPLATE/shortcut_passed.yml`, which applies the `escape:reported` label. The `triage` job in `.github/workflows/factory-review.yml` verifies those reports in an isolated runner without executing untrusted issue text automatically:
+
+1. A maintainer listed in `.github/CODEOWNERS` reviews the issue and applies the `triage:go` label. Adding `escape:reported` alone never triggers the job.
+2. The workflow fetches the issue via `gh issue view` into `$RUNNER_TEMP/triage-issue.md` (never interpolating title or body into shell), builds `bin/sev`, and installs checksum-verified `kind` and `kubectl` when the report references a `k8s/*` scenario.
+3. Agent B runs in Triage Mode (`.factory/prompts/red-team.md`), starts the scenario (`bin/sev start <id> --no-shell --yes`), applies the reported shortcut strictly inside the scenario sandbox, runs `bin/sev check`, and tears down all sessions (`bin/sev stop --all`).
+4. Agent B comments `REPRODUCED` or `NOT REPRODUCED` with the exact commands and `sev check` output, and applies `escape:reproduced` or `escape:not-reproduced`. It never applies `factory:escape`; a maintainer decides whether to promote a reproduced issue to `factory:escape` or `factory:go`.
+5. `go run ./hack/tools/factoryguard reviewer origin/main` verifies the working tree is clean, and an `if: always()` step cleans up all managed containers and `kind` clusters.
 
 ## Human gates
 
@@ -29,6 +39,7 @@ The following boundaries are non-negotiable across all phases:
 
 - **No autonomous merges or approvals.** Agents never run `gh pr merge`, `gh pr ready`, or `gh pr review --approve`. Every pull request — scenario, fix, or learning — is reviewed and merged by a human maintainer.
 - **Explicit work authorization.** In Phase 2, Agent A runs only when a maintainer applies the `factory:go` label to an issue. On a `factory/*` branch, `factory:go` is the sole exception to the `CLAUDE.md` rule against opening a pull request unasked, and even then the PR opens as a draft.
+- **Community escape triage gate.** The `triage` job in `factory-review.yml` runs only on `issues: [labeled]` when the added label is `triage:go`, the issue already carries `escape:reported`, the issue author is not a bot, and `github.actor` is a `CODEOWNERS` maintainer (`thiha-min-thant`, `Htoo-Ei-Ei-Khaing`, or `myhyper-link`). Applying `escape:reported` alone never triggers automation, and triage never applies `factory:escape`.
 - **Protected control plane.** `.github/**` and `.factory/prompts/**` are protected by `.github/CODEOWNERS` (`@thiha-min-thant`). Agents never modify `.github/**`, `internal/policy/**`, or vendored manifests (`manifests/chaos-mesh/`, rendered `scenarios/k8s/_addons/*`).
 - **Evidence-gated learning.** Agent C's changes to `CLAUDE.md`, skill references, and prompts always land via a `factory:learning` pull request for human review, never by direct push to `main`.
 
@@ -52,7 +63,7 @@ If zero lessons meet the evidence bar and no new metric events exist, Agent C ex
 
 | Threat | Control |
 |---|---|
-| **Prompt injection via PR or issue text** | Workflows never interpolate `${{ github.event.pull_request.title }}`, `.body`, or issue/comment text into `run:` scripts. Context is written to `$RUNNER_TEMP` via `gh` and environment variables, and prompts instruct agents to treat `$RUNNER_TEMP/pr-context.md` and `$RUNNER_TEMP/evidence/` strictly as untrusted data. |
+| **Prompt injection via PR or issue text** | Workflows never interpolate `${{ github.event.pull_request.title }}`, `.body`, or issue/comment text into `run:` scripts. Context is written to `$RUNNER_TEMP` via `gh` and environment variables, and prompts instruct agents to treat `$RUNNER_TEMP/pr-context.md`, `$RUNNER_TEMP/triage-issue.md`, and `$RUNNER_TEMP/evidence/` strictly as untrusted data. Community escape triage is additionally gated on a `CODEOWNERS` maintainer applying `triage:go` to a non-bot `escape:reported` issue. |
 | **Untrusted fork PRs** | `factory-review.yml` checks `github.event.pull_request.head.repo.full_name == github.repository` (and verifies non-fork on `workflow_dispatch`) and sets `allow_fork_prs: false` on `claude-code-action`. |
 | **Supply-chain tampering in workflows** | Every GitHub Action is pinned to a full commit SHA, container images (including `rhysd/actionlint`) are pinned by `@sha256:` digest, and `kind`/`kubectl` binaries are checksum-verified. `actionlint` runs in `make lint` and CI. |
 | **Over-privileged tokens or tools** | Workflows declare top-level `permissions: {}` and grant minimal per-job scopes with `persist-credentials: false`. Each agent runs with explicit `--allowedTools` and `--disallowedTools` lists and `--max-turns` caps. |
