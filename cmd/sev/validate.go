@@ -6,8 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/scenario/validate"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/scenario/validate"
 )
 
 func newValidateCmd(a *app) *cobra.Command {

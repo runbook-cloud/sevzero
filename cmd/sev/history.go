@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
-	"github.com/thiha-min-thant/sevzero/internal/history"
-	"github.com/thiha-min-thant/sevzero/internal/quiz"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/history"
+	"github.com/runbook-cloud/sevzero/internal/quiz"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 const defaultHistoryLimit = 20

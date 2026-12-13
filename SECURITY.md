@@ -4,7 +4,7 @@ What the `sevzero` sandbox enforces and what it does not protect.
 
 ## Reporting a vulnerability
 
-Use [GitHub private vulnerability reporting](https://github.com/thiha-min-thant/sevzero/security/advisories/new) ("Report a vulnerability" under the Security tab).
+Use [GitHub private vulnerability reporting](https://github.com/runbook-cloud/sevzero/security/advisories/new) ("Report a vulnerability" under the Security tab).
 Include the version or commit, runtime (Docker or kind), platform, and reproduction steps.
 
 Vulnerability response process:
@@ -79,5 +79,5 @@ Security-critical components (`internal/policy`, `internal/runtime/docker`, `int
 
 ## Reporting a scenario that accepts an insecure fix
 
-A `check.sh` that accepts an insecure fix is a scenario bug. [Open a shortcut report](https://github.com/thiha-min-thant/sevzero/issues/new?template=shortcut_passed.yml) with the fix you
+A `check.sh` that accepts an insecure fix is a scenario bug. [Open a shortcut report](https://github.com/runbook-cloud/sevzero/issues/new?template=shortcut_passed.yml) with the fix you
 applied and the `sev check` output; private reporting is only needed for sandbox weaknesses.

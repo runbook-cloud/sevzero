@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/exam"
 )
 
 const goodBank = `spec_version: 1

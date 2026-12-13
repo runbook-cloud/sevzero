@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // ResolveSession picks a session (active or stopped) for review.

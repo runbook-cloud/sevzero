@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/thiha-min-thant/sevzero/spec/scenario.schema.json",
+  "$id": "https://github.com/runbook-cloud/sevzero/spec/scenario.schema.json",
   "title": "sevzero scenario",
   "description": "Metadata for one sevzero scenario, stored as scenario.yaml next to its scripts.",
   "type": "object",

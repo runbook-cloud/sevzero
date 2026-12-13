@@ -1,4 +1,4 @@
-module github.com/thiha-min-thant/sevzero
+module github.com/runbook-cloud/sevzero
 
 go 1.27.5
 

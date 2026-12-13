@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  merge_group:
   # By hand: every scenario, on any branch (gh workflow run ci.yml --ref <branch>).
   workflow_dispatch:
 
@@ -203,7 +204,7 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
-          BEFORE: ${{ github.event.before }}
+          BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
         run: go run ./hack/tools/ciplan
       - name: Upload built sev binary for validate shards
         if: steps.plan.outputs.count != '0'

@@ -1,9 +1,9 @@
 # sevzero
 
-[![CI](https://github.com/thiha-min-thant/sevzero/actions/workflows/ci.yml/badge.svg)](https://github.com/thiha-min-thant/sevzero/actions/workflows/ci.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/thiha-min-thant/sevzero/badge)](https://scorecard.dev/viewer/?uri=github.com/thiha-min-thant/sevzero)
+[![CI](https://github.com/runbook-cloud/sevzero/actions/workflows/ci.yml/badge.svg)](https://github.com/runbook-cloud/sevzero/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/runbook-cloud/sevzero/badge)](https://scorecard.dev/viewer/?uri=github.com/runbook-cloud/sevzero)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17684/badge)](https://www.bestpractices.dev/projects/17684)
-[![Release](https://img.shields.io/github/v/release/thiha-min-thant/sevzero?include_prereleases)](https://github.com/thiha-min-thant/sevzero/releases)
+[![Release](https://img.shields.io/github/v/release/runbook-cloud/sevzero?include_prereleases)](https://github.com/runbook-cloud/sevzero/releases)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5+-00ADD8.svg)](go.mod)
 
@@ -22,12 +22,12 @@ Local-first Linux and Kubernetes practice lab. Scenarios run real chaos tools (`
 Requires **Docker** (with BuildKit); **Go 1.27.5+** is only needed when building from source or using `go install`. Kubernetes scenarios also need **[kind](https://kind.sigs.k8s.io/) 0.33+** and **`kubectl` 1.36+** ([Prerequisites](#prerequisites)).
 
 ```bash
-git clone https://github.com/thiha-min-thant/sevzero.git
+git clone https://github.com/runbook-cloud/sevzero.git
 cd sevzero
 make build        # -> ./bin/sev
 ```
 
-Or install via Homebrew (`brew install thiha-min-thant/tap/sev`), pull the signed container image (`ghcr.io/thiha-min-thant/sevzero`), download a prebuilt binary from [GitHub Releases](https://github.com/thiha-min-thant/sevzero/releases), or run `go install github.com/thiha-min-thant/sevzero/cmd/sev@latest`. After installing the binary, run `sev init` once to clone the scenarios and quiz banks into `~/.sevzero/repo` (auto-discovered from any directory), then run `sev doctor` to check local prerequisites.
+Or install via Homebrew (`brew install runbook-cloud/tap/sev`), pull the signed container image (`ghcr.io/runbook-cloud/sevzero`), download a prebuilt binary from [GitHub Releases](https://github.com/runbook-cloud/sevzero/releases), or run `go install github.com/runbook-cloud/sevzero/cmd/sev@latest`. After installing the binary, run `sev init` once to clone the scenarios and quiz banks into `~/.sevzero/repo` (auto-discovered from any directory), then run `sev doctor` to check local prerequisites.
 
 Start a scenario or exam workflow:
 
@@ -120,12 +120,12 @@ Linux scenario containers run as non-root with all capabilities dropped, `no-new
 
 ## Verification
 
-Every pull request and push to `main` is verified in [GitHub Actions](https://github.com/thiha-min-thant/sevzero/actions/workflows/ci.yml):
+Every pull request and push to `main` is verified in [GitHub Actions](https://github.com/runbook-cloud/sevzero/actions/workflows/ci.yml):
 
 - **End-to-end scenarios:** `sev validate` runs affected scenarios (or all scenarios when shared code changes) through `start -> check fails -> solution -> check passes -> stop` across Linux containers and live kind clusters.
 - **Offline grader suites:** 49 `check.sh` regression suites under `hack/offline-checks/` test edge cases and anti-cheat paths.
 - **Go tests and security:** `go vet`, `go test -race` (including live Docker daemon sandbox verification), and `govulncheck`.
-- **Static analysis and supply chain:** `shellcheck`, `hadolint`, JSON schema validation, reproducible Cilium add-on rendering, and weekly [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/thiha-min-thant/sevzero) checks.
+- **Static analysis and supply chain:** `shellcheck`, `hadolint`, JSON schema validation, reproducible Cilium add-on rendering, and weekly [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/runbook-cloud/sevzero) checks.
 
 ## Documentation
 
@@ -147,11 +147,11 @@ Focused on sharpening Linux and Kubernetes skills with Chaos Engineering for exa
 
 ## Feedback
 
-- **Questions and ideas:** start a thread in [GitHub Discussions](https://github.com/thiha-min-thant/sevzero/discussions).
-- **Try to break a check:** if a shortcut or cheat passes `sev check`, report it with [A shortcut passed the check](https://github.com/thiha-min-thant/sevzero/issues/new?template=shortcut_passed.yml).
-- **Bug or flaky scenario:** [open a bug report](https://github.com/thiha-min-thant/sevzero/issues/new?template=bug_report.yml).
-- **New scenario:** [propose a scenario](https://github.com/thiha-min-thant/sevzero/issues/new?template=new_scenario.yml).
-- **Security vulnerability:** report privately via [GitHub Security Advisories](https://github.com/thiha-min-thant/sevzero/security/advisories/new) — see [SECURITY.md](SECURITY.md).
+- **Questions and ideas:** start a thread in [GitHub Discussions](https://github.com/runbook-cloud/sevzero/discussions).
+- **Try to break a check:** if a shortcut or cheat passes `sev check`, report it with [A shortcut passed the check](https://github.com/runbook-cloud/sevzero/issues/new?template=shortcut_passed.yml).
+- **Bug or flaky scenario:** [open a bug report](https://github.com/runbook-cloud/sevzero/issues/new?template=bug_report.yml).
+- **New scenario:** [propose a scenario](https://github.com/runbook-cloud/sevzero/issues/new?template=new_scenario.yml).
+- **Security vulnerability:** report privately via [GitHub Security Advisories](https://github.com/runbook-cloud/sevzero/security/advisories/new) — see [SECURITY.md](SECURITY.md).
 
 ## License
 

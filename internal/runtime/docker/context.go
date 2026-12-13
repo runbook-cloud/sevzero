@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 // BuildContext packs a scenario directory into a deterministic tar archive

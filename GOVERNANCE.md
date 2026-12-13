@@ -35,7 +35,7 @@ Responsibilities:
   requests (`docs/factory.md`).
 - Triages community bug reports, grader-shortcut reports (`escape:reported`),
   and scenario proposals (`factory:proposed`).
-- Cuts signed releases (`v*` tags), maintains `thiha-min-thant/homebrew-tap`,
+- Cuts signed releases (`v*` tags), maintains `runbook-cloud/homebrew-tap`,
   and responds to private security advisories (`SECURITY.md`).
 - Enforces the [Code of Conduct](CODE_OF_CONDUCT.md).
 

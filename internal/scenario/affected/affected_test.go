@@ -288,7 +288,7 @@ func TestInertGoDirsNotImportedByValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list validation deps: %v\n%s", err, out)
 	}
-	const modPrefix = "github.com/thiha-min-thant/sevzero/"
+	const modPrefix = "github.com/runbook-cloud/sevzero/"
 	for _, line := range strings.Split(string(out), "\n") {
 		if !strings.HasPrefix(line, modPrefix) {
 			continue

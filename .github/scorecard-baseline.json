@@ -1,6 +1,6 @@
 {
-  "repo": "github.com/thiha-min-thant/sevzero",
-  "api_url": "https://api.scorecard.dev/projects/github.com/thiha-min-thant/sevzero",
+  "repo": "github.com/runbook-cloud/sevzero",
+  "api_url": "https://api.scorecard.dev/projects/github.com/runbook-cloud/sevzero",
   "note": "Seeded offline from verified main branch scores; refresh min_score and checks from api_url when updating baseline.",
   "min_score": 7.5,
   "checks": {

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/policy"
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/policy"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // testLog forwards runtime progress output to the test log.

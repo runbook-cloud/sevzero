@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 // A real checkout, because the question is what git reports: committed

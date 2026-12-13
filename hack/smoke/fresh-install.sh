@@ -4,8 +4,8 @@
 set -euo pipefail
 
 SEV_VERSION="${SEV_VERSION:-}"
-REPO_URL="${SEV_RELEASE_BASE_URL:-https://github.com/thiha-min-thant/sevzero/releases/download}"
-LATEST_RELEASE_URL="${SEV_RELEASE_LATEST_URL:-https://github.com/thiha-min-thant/sevzero/releases/latest}"
+REPO_URL="${SEV_RELEASE_BASE_URL:-https://github.com/runbook-cloud/sevzero/releases/download}"
+LATEST_RELEASE_URL="${SEV_RELEASE_LATEST_URL:-https://github.com/runbook-cloud/sevzero/releases/latest}"
 
 WORK_DIR=""
 SEV_BIN=""

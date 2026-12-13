@@ -17,7 +17,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/exam"
 )
 
 // OptionCount is the number of choices every question offers.

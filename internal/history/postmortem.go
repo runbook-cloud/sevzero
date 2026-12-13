@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // Outcome summarizes the check verdict of a reviewed session.

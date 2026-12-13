@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/scorecard"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/scorecard"
 )
 
 func TestNextHandsOnAndJSONAndStart(t *testing.T) {

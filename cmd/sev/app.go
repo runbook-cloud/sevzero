@@ -15,13 +15,13 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/thiha-min-thant/sevzero/internal/policy"
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/runtime/docker"
-	"github.com/thiha-min-thant/sevzero/internal/runtime/kind"
-	"github.com/thiha-min-thant/sevzero/internal/runtime/vm"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/policy"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/runtime/docker"
+	"github.com/runbook-cloud/sevzero/internal/runtime/kind"
+	"github.com/runbook-cloud/sevzero/internal/runtime/vm"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // app wires the global options to the packages a command needs.
