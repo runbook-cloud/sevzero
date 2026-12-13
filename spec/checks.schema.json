@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/thiha-min-thant/sevzero/spec/checks.schema.json",
+  "title": "sevzero declarative checks",
+  "description": "Declarative grading suite for one sevzero scenario, stored as checks.yaml next to scenario.yaml.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["checks"],
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "Schema version this file follows."
+    },
+    "checks": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Ordered declarative grading assertions evaluated by internal/grader.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "kind", "message"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Short identifier for the check."
+          },
+          "kind": {
+            "enum": ["command", "json_path", "file", "http"],
+            "description": "Probe kind executed in the scenario environment."
+          },
+          "step": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Optional 1-based guided step number."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Actionable FAIL message printed when the check does not pass."
+          },
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Read-only shell probe for command and json_path checks."
+          },
+          "exit_code": {
+            "type": "integer",
+            "description": "Expected exit code for command checks (default 0)."
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "JSON path expression for json_path checks."
+          },
+          "equals": {
+            "type": "string",
+            "description": "Value must equal this string (supports ${SEV_*} expansion)."
+          },
+          "not_equals": {
+            "type": "string",
+            "description": "Value must not equal this string (supports ${SEV_*} expansion)."
+          },
+          "not_empty": {
+            "type": "boolean",
+            "description": "Resolved JSON value must be non-empty."
+          },
+          "empty": {
+            "type": "boolean",
+            "description": "Resolved JSON value must be absent or empty."
+          },
+          "gte": {
+            "type": "number",
+            "description": "Resolved numeric JSON value must be >= this threshold."
+          },
+          "lte": {
+            "type": "number",
+            "description": "Resolved numeric JSON value must be <= this threshold."
+          },
+          "gt": {
+            "type": "number",
+            "description": "Resolved numeric JSON value must be > this threshold."
+          },
+          "lt": {
+            "type": "number",
+            "description": "Resolved numeric JSON value must be < this threshold."
+          },
+          "contains": {
+            "type": "string",
+            "description": "Output, content, or body must contain this substring."
+          },
+          "not_contains": {
+            "type": "string",
+            "description": "Output, content, or body must not contain this substring."
+          },
+          "regex": {
+            "type": "string",
+            "description": "Go regular expression that must match the value."
+          },
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Absolute path to inspect for file checks."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "Whether file_path must exist (default true)."
+          },
+          "not_exists": {
+            "type": "boolean",
+            "description": "Require file_path not to exist."
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target URL for http checks."
+          },
+          "status_code": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599,
+            "description": "Expected HTTP status code (default 200)."
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "curl max-time in seconds for http checks (default 5)."
+          }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "command" } }, "required": ["kind"] },
+            "then": { "required": ["command"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "json_path" } }, "required": ["kind"] },
+            "then": { "required": ["command", "path"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "file" } }, "required": ["kind"] },
+            "then": { "required": ["file_path"] }
+          },
+          {
+            "if": { "properties": { "kind": { "const": "http" } }, "required": ["kind"] },
+            "then": { "required": ["url"] }
+          }
+        ]
+      }
+    },
+    "negative": {
+      "type": "array",
+      "description": "Optional shortcut regression tests. sev validate applies each run script to a fresh session and verifies that grading fails.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "why", "run"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique identifier for this negative case."
+          },
+          "why": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why this shortcut is not a valid fix and must be rejected."
+          },
+          "run": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Shell script that applies the shortcut against a fresh scenario session."
+          }
+        }
+      }
+    }
+  }
+}
