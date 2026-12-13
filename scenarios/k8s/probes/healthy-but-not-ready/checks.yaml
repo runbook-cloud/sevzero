@@ -1,0 +1,35 @@
+version: 1
+checks:
+  - name: readiness-probe-present
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-web -o json"
+    path: "spec.template.spec.containers[0].readinessProbe.httpGet.path"
+    not_empty: true
+    message: "phoenix-web has no HTTP readiness probe any more; the probe has to stay"
+
+  - name: readiness-probe-matches-service-port
+    kind: command
+    command: |
+      probe_port=$(kubectl -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.port}' 2>/dev/null)
+      svc_port=$(kubectl -n ledger get svc phoenix-web -o jsonpath='{.spec.ports[0].targetPort}' 2>/dev/null)
+      [ -n "$probe_port" ] && [ "$probe_port" = "$svc_port" ]
+    message: "the readiness probe and the Service do not agree on which container port to use"
+
+  - name: pod-ready
+    kind: command
+    command: |
+      for _ in $(seq 1 10); do
+        ready=$(kubectl -n ledger get pods -l app=phoenix-web -o jsonpath='{.items[*].status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)
+        if printf '%s' "$ready" | grep True >/dev/null; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "phoenix-web pods are still not Ready"
+
+  - name: service-ready-endpoints
+    kind: command
+    command: "kubectl -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-web -o jsonpath='{.items[*].endpoints[?(@.conditions.ready==true)].addresses[*]}'"
+    regex: "\\S+"
+    message: "Service phoenix-web has no ready endpoints"
