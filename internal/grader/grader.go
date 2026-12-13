@@ -32,10 +32,20 @@ type Executor interface {
 	Exec(ctx context.Context, script []byte, env []string) (exitCode int, stdout, stderr string, err error)
 }
 
+// NegativeCase describes a shortcut or anti-pattern that must fail the suite.
+// sev validate executes each negative case against a fresh session and verifies
+// that grading fails.
+type NegativeCase struct {
+	Name string `yaml:"name"`
+	Why  string `yaml:"why"`
+	Run  string `yaml:"run"`
+}
+
 // Suite is the top-level structure of a scenario's checks.yaml.
 type Suite struct {
-	Version int     `yaml:"version"`
-	Checks  []Check `yaml:"checks"`
+	Version  int            `yaml:"version"`
+	Checks   []Check        `yaml:"checks"`
+	Negative []NegativeCase `yaml:"negative,omitempty"`
 }
 
 // Check defines a single declarative grading assertion.
@@ -153,6 +163,25 @@ func (s *Suite) Validate() error {
 			}
 		default:
 			return fmt.Errorf("%s: unsupported kind %q (expected command, json_path, file, or http)", prefix, c.Kind)
+		}
+	}
+	seenNeg := make(map[string]bool, len(s.Negative))
+	for i, n := range s.Negative {
+		prefix := fmt.Sprintf("negative[%d]", i)
+		name := strings.TrimSpace(n.Name)
+		if name == "" {
+			return fmt.Errorf("%s: name is required", prefix)
+		}
+		prefix = fmt.Sprintf("negative %q", n.Name)
+		if seenNeg[name] {
+			return fmt.Errorf("%s: duplicate negative case name %q", prefix, name)
+		}
+		seenNeg[name] = true
+		if strings.TrimSpace(n.Why) == "" {
+			return fmt.Errorf("%s: why is required", prefix)
+		}
+		if strings.TrimSpace(n.Run) == "" {
+			return fmt.Errorf("%s: run is required", prefix)
 		}
 	}
 	return nil

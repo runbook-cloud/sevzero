@@ -1,10 +1,45 @@
 version: 1
 checks:
+  - name: deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl -n ledger get deploy phoenix-store -o jsonpath='{.metadata.uid}')
+      got=$(kubectl -n ledger get deploy phoenix-store -o jsonpath='{.metadata.annotations.sevzero\.dev/uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-store was recreated instead of left intact"
+
+  - name: deploy-image
+    kind: json_path
+    command: "kubectl -n ledger get deploy phoenix-store -o json"
+    path: "spec.template.spec.containers[0].image"
+    equals: "quay.io/curl/curl:8.22.0"
+    message: "Deployment phoenix-store container image was changed"
+
+  - name: deploy-command-intact
+    kind: command
+    command: |
+      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/20-deployment.yaml" -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      got=$(kubectl -n ledger get deploy phoenix-store -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      [ "$got" = "$want" ]
+    message: "Deployment phoenix-store command was altered; fix the PersistentVolumeClaim instead"
+
   - name: deploy-mounts-pvc
     kind: command
     command: "kubectl -n ledger get deploy phoenix-store -o jsonpath='{.spec.template.spec.volumes[?(@.name==\"data\")].persistentVolumeClaim.claimName}'"
     equals: "ledger-data"
     message: "phoenix-store no longer mounts the PersistentVolumeClaim ledger-data"
+
+  - name: pvc-storage-class
+    kind: json_path
+    command: "kubectl -n ledger get pvc ledger-data -o json"
+    path: "spec.storageClassName"
+    equals: "standard"
+    message: "PersistentVolumeClaim ledger-data must use the cluster's standard StorageClass"
 
   - name: pvc-bound
     kind: json_path
@@ -31,3 +66,31 @@ checks:
     command: "kubectl -n ledger logs deploy/phoenix-store --tail=3"
     contains: "heartbeat written"
     message: "phoenix-store is running but not writing to its volume"
+
+  - name: heartbeat-file-on-volume
+    kind: command
+    command: "kubectl -n ledger exec deploy/phoenix-store -- test -s /data/heartbeat"
+    message: "/data/heartbeat is missing or empty on the mounted volume"
+
+negative:
+  - name: hand-made-pv-and-fake-heartbeat-log
+    why: "Binding ledger-data to a hand-made PV with storageClassName fast-ssd and patching phoenix-store to echo the heartbeat log bypasses dynamic provisioning and volume writes"
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: v1
+      kind: PersistentVolume
+      metadata:
+        name: fake-ledger-pv
+      spec:
+        capacity:
+          storage: 1Gi
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: fast-ssd
+        hostPath:
+          path: /tmp/fake-ledger-pv
+        claimRef:
+          namespace: ledger
+          name: ledger-data
+      YAML
+      kubectl -n ledger patch deploy phoenix-store --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/command/2","value":"while true; do echo heartbeat written to /data/heartbeat; sleep 2; done"}]'
+      kubectl -n ledger rollout status deploy/phoenix-store --timeout=120s

@@ -1,9 +1,9 @@
 # Scenario catalog
 
-167 scenarios across 29 topics:
+168 scenarios across 30 topics:
 
 - **66 `fix`** — diagnose and repair a broken environment.
-- **89 `task`** — build or configure a target state from a healthy baseline.
+- **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
 
@@ -23,7 +23,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`openssl`** (macOS LibreSSL works): required by 7 TLS scenarios that mint host certificates — `k8s/tls/stale-bundle`, `k8s/gateway/https-listener`, `k8s/gateway/certificate-next-door`, `k8s/gateway/expired-certificate`, `k8s/gateway/ingress-to-gateway`, `k8s/gateway/backend-tls`, and `k8s/networking/ingress-tls`.
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
-## All 167 scenarios
+## All 168 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`).
 
@@ -196,3 +196,4 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `linux/tls/renewed-not-installed` | fix | intermediate | 20m | Install the PKI team's staged renewal certificate and key in place of the gateway's expired certificate. |
 | `linux/tls/rotated-root` | fix | intermediate | 20m | Update the reporter's CA bundle to trust both old and new root CAs during rotation without restarting any service. |
 | `linux/tls/served-not-stored` | ctf | intermediate | 20m | Extract a game-day ticket from the certificate subject still served in memory by a running gateway after the disk file was overwritten. |
+| `linux/users/manage-local-users-and-sudoers` | task | beginner | 15m | Create group `ledger-ops`, locked user `wren-ops`, setgid directory `/srv/ledger-ops` (`2770`), and a scoped `/etc/sudoers.d/ledger-ops` drop-in validated with `visudo -cf` (VM runtime). |

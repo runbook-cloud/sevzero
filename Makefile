@@ -18,6 +18,7 @@ MIN_COVERAGE     ?= 80.0
 SCRIPTS     := $(shell grep -rlE '^\#!(/usr/bin/env bash|/bin/bash)' scenarios hack/offline-checks hack/smoke | sort)
 DOCKERFILES := $(shell find scenarios -name Dockerfile | sort)
 SPECS       := $(wildcard scenarios/*/*/*/scenario.yaml)
+CHECKS      := $(wildcard scenarios/*/*/*/checks.yaml)
 
 .PHONY: all build install install-go test coverage test-docker fmt vet golangci-lint lint shellcheck pipes hadolint actionlint schema vuln validate changed demo clean help
 
@@ -108,15 +109,17 @@ actionlint:
 	fi
 	@echo "actionlint: ok"
 
-## schema: every scenario.yaml against spec/scenario.schema.json
+## schema: every scenario.yaml and checks.yaml against their JSON schemas
 schema:
 	@if command -v check-jsonschema >/dev/null 2>&1; then \
 		check-jsonschema --schemafile spec/scenario.schema.json $(SPECS); \
+		check-jsonschema --schemafile spec/checks.schema.json $(CHECKS); \
 	elif command -v pipx >/dev/null 2>&1; then \
 		pipx run --spec $(CHECK_JSONSCHEMA) check-jsonschema --schemafile spec/scenario.schema.json $(SPECS); \
+		pipx run --spec $(CHECK_JSONSCHEMA) check-jsonschema --schemafile spec/checks.schema.json $(CHECKS); \
 	else \
 		docker run --rm -v "$(CURDIR):/w:ro" -w /w python:3.13-slim sh -c \
-			"pip install -q $(CHECK_JSONSCHEMA) >/dev/null 2>&1 && check-jsonschema --schemafile spec/scenario.schema.json $(SPECS)"; \
+			"pip install -q $(CHECK_JSONSCHEMA) >/dev/null 2>&1 && check-jsonschema --schemafile spec/scenario.schema.json $(SPECS) && check-jsonschema --schemafile spec/checks.schema.json $(CHECKS)"; \
 	fi
 
 ## vuln: run govulncheck against the module

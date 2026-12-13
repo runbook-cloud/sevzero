@@ -228,7 +228,32 @@ needs Docker; k8s scenarios also need kind and kubectl.
   original UID, compare the command and image of every workload that must
   stay with the manifest, and read the caller's log or the volume
   contents, never a line the trainee's own command can print
-  (`networking/no-endpoints`, `storage/unbound-claim`, PR 122).
+  (`networking/no-endpoints`, `storage/unbound-claim`, PR 122). The same
+  holds for the workload being repaired: a fix that replaces its command
+  with an echo loop must fail, so its command and image are compared with
+  the manifest too (`config/missing-key`, PR 124; `rbac/forbidden-settings`,
+  PR 128).
+- A scenario that migrates to `checks.yaml` keeps every collateral check
+  its `check.sh` had. Compare the whole `securityContext` of each
+  container that must stay (`readOnlyRootFilesystem`, `runAsNonRoot`,
+  capabilities, `privileged`) with the manifest, and require the original
+  UID hash with the nonce, so a Deployment deleted and re-applied without
+  them fails (`k8s/probes/*`, `k8s/rbac/*`, `k8s/workloads/*`, PRs 125, 127, 128).
+- An RBAC check grades the subject as well as the verbs: a binding to
+  `system:serviceaccounts` or `system:authenticated` gives every account
+  the access, so require the one named subject and no group, and compare
+  the Role's rules exactly, resourceNames included (`rbac/forbidden-settings`,
+  `rbac/build-least-privilege-role`, PR 128).
+- A check that looks for a string in a trainee-written file matches it
+  exactly as the consumer reads it: a case-insensitive name, a word
+  boundary that a hyphen satisfies (`grep -Fw` finds `ledger-ops` in
+  `ledger-ops-old`) and a token carried as a no-op word are all accepted
+  by a check that matches loosely. Parse the effective result instead
+  (`dns/build-custom-dns-pod`, `scheduling/works-by-hand`, PRs 126, 132, 135).
+- A sudoers or group-membership check grades what the account may do, not
+  the lines it expects: probe a shell, an editor and `cat` of a root file
+  as the account and require a denial, and compare the account's UID and
+  its complete group list (`users/manage-local-users-and-sudoers`, PR 135).
 - A check that grades a launcher, wrapper or script the trainee repairs
   does not stop at the attributes of the process it finds (nice, limits,
   affinity): a hand-started process has the same attributes. It runs the

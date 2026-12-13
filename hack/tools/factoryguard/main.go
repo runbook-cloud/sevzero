@@ -151,7 +151,12 @@ func matchesBaseRefContent(dir, baseRef, rel string) bool {
 	if err != nil {
 		return false
 	}
-	workBytes, err := os.ReadFile(dir + "/" + rel)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	workBytes, err := root.ReadFile(rel)
 	if err != nil {
 		return false
 	}
