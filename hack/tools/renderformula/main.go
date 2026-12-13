@@ -115,7 +115,17 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("invalid version %q (expected semver like v1.0.0 or 1.0.0)", rawVersion)
 	}
 
-	f, err := os.Open(checksumsPath)
+	absChecksums, err := filepath.Abs(checksumsPath)
+	if err != nil {
+		return fmt.Errorf("resolve checksums path %q: %w", checksumsPath, err)
+	}
+	sumRoot, err := os.OpenRoot(filepath.Dir(absChecksums))
+	if err != nil {
+		return fmt.Errorf("open checksums dir %q: %w", checksumsPath, err)
+	}
+	defer sumRoot.Close()
+
+	f, err := sumRoot.Open(filepath.Base(absChecksums))
 	if err != nil {
 		return fmt.Errorf("open checksums file %q: %w", checksumsPath, err)
 	}
@@ -181,33 +191,40 @@ func parseChecksums(r io.Reader) (map[string]string, error) {
 }
 
 func writeFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*")
+	absPath, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	tmpPath := tmp.Name()
+	dir := filepath.Dir(absPath)
+	base := filepath.Base(absPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	outRoot, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer outRoot.Close()
+
+	tmpName := fmt.Sprintf(".%s.tmp.%d", base, os.Getpid())
+	tmp, err := outRoot.OpenFile(tmpName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
 	cleanup := true
 	defer func() {
 		if cleanup {
-			_ = os.Remove(tmpPath)
+			_ = outRoot.Remove(tmpName)
 		}
 	}()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		return err
-	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := outRoot.Rename(tmpName, base); err != nil {
 		return err
 	}
 	cleanup = false
