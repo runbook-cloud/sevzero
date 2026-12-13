@@ -1,0 +1,61 @@
+name: scorecard-gate
+
+on:
+  schedule:
+    - cron: "0 4 * * 6"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scorecard-gate
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  gate:
+    name: OpenSSF Scorecard regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Check Scorecard against baseline
+        id: gate
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/scorecard-regression.md"
+          if go run ./hack/tools/scorecardgate >"$report"; then
+            echo "regressed=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "regressed=true" >>"$GITHUB_OUTPUT"
+            cat "$report"
+          fi
+      - name: Open regression issue
+        if: steps.gate.outputs.regressed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/scorecard-regression.md"
+          existing=$(gh issue list --state open --label scorecard-regression --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$report"
+          else
+            gh issue create \
+              --label security \
+              --label scorecard-regression \
+              --title "OpenSSF Scorecard regression detected" \
+              --body-file "$report"
+          fi
+          exit 1

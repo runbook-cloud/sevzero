@@ -178,6 +178,10 @@ func isAlwaysForbidden(p string) bool {
 	if strings.HasPrefix(p, ".github/") || strings.HasPrefix(p, "internal/policy/") {
 		return true
 	}
+	switch p {
+	case ".github/scorecard-baseline.json", "docs/openssf-evidence.md", "SECURITY.md", "GOVERNANCE.md":
+		return true
+	}
 	if strings.HasPrefix(p, "manifests/chaos-mesh/") || strings.Contains(p, "/manifests/chaos-mesh/") {
 		return true
 	}

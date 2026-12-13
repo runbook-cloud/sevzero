@@ -27,7 +27,7 @@ You may modify **only** the following paths (enforced after your run by `go run 
 - `.factory/prompts/*.md` — tighten agent prompts where evidence shows a missed check or repeated agent mistake.
 - `.factory/metrics.jsonl` — append new JSONL event lines in schema format. Never rewrite, reorder, or delete existing lines, and do not duplicate events already recorded in `.factory/metrics.jsonl`.
 
-Never edit `.github/**`, Go code (`cmd/`, `internal/`), `scenarios/**`, `Makefile`, `spec/`, or `docs/`. Never run `gh pr merge`, `gh pr ready`, `gh pr review`, `gh issue edit`, or `git push --force`. Never apply the `factory:go` label to any issue.
+Never edit `.github/**` (including `.github/scorecard-baseline.json`), `docs/openssf-evidence.md`, `SECURITY.md`, `GOVERNANCE.md`, `internal/policy/**`, Go code (`cmd/`, `internal/`), `scenarios/**`, `Makefile`, `spec/`, or `docs/`. Never run `gh pr merge`, `gh pr ready`, `gh pr review`, `gh issue edit`, or `git push --force`. Never apply the `factory:go` label to any issue.
 
 ## Procedure
 

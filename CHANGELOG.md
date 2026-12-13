@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OpenSSF Scorecard and Best Practices anti-regression gates: `.github/scorecard-baseline.json`, `hack/tools/scorecardgate`, and `.github/workflows/scorecard-gate.yml` (weekly regression check opening `security` + `scorecard-regression` issues); pre-merge workflow security checks (`hack/tools/workflowcheck` and checksum-pinned `zizmor v1.33.1` in `.github/workflows/ci.yml`); and `docs/openssf-evidence.md` verified by `hack/tools/evidencecheck` in CI.
 - Declarative Go scenario grader (`internal/grader`, optional `checks.yaml`) supporting `command`, `json_path`, `file`, and `http` assertions with `${SEV_*}` variable expansion and guided step reporting across `docker`, `kind`, and `vm` runtimes.
 - Two Chaos Mesh Phase 2 scenarios: `k8s/dns/chaos-dns-error` (`DNSChaos` + `chaos-dns-server`) and `k8s/networking/chaos-http-abort` (`HTTPChaos` + `PodHttpChaos`).
 - Three host-level LFCS Linux VM scenarios (`runtime: vm`): `linux/storage/configure-nfs-mount` (NFSv4 export and `/etc/fstab` mount), `linux/logging/persistent-journald-storage`, and `linux/scheduling/fix-cron-and-at-jobs`.
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Expanded `hack/tools/factoryguard` (`isAlwaysForbidden`), factory prompts, and `docs/factory.md` to protect `.github/scorecard-baseline.json`, `docs/openssf-evidence.md`, `SECURITY.md`, and `GOVERNANCE.md` across all agent roles, and added `security` and `scorecard-regression` labels to `hack/tools/factorylabels`.
 - Migrated six pilot scenarios (`linux/config/invisible-character`, `linux/dns/name-not-found`, `linux/permissions/too-open-to-start`, `k8s/resources/over-quota`, `k8s/networking/no-endpoints`, `k8s/storage/unbound-claim`) from `check.sh` to declarative Go-evaluated `checks.yaml`.
 
 - Ported CI matrix planner (`.github/scripts/plan.sh`), agent factory file-boundary guard (`.github/scripts/factory-guard.sh` and `hack/offline-checks/test-factory-guard.sh`), factory label sync (`.github/scripts/factory-labels.sh`), Homebrew formula renderer (`hack/render-homebrew-formula.sh`), and Linux/Kubernetes scenario scaffolders (`.claude/skills/*/scripts/scaffold.sh`) from Bash to unit-tested Go tools under `hack/tools/` (`ciplan`, `factoryguard`, `factorylabels`, `renderformula`, `scaffold`).
