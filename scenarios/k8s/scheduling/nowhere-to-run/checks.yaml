@@ -1,0 +1,206 @@
+version: 1
+checks:
+  - name: namespace-nonce-and-worker-nodes
+    kind: command
+    command: |
+      marks=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/instance}{"|"}{.metadata.annotations.ledger\.internal/reserved}' 2>/dev/null)
+      [ "${marks%%|*}" = "$SEV_NONCE" ] || exit 1
+      want_hash="${marks##*|}"
+      RESERVED=""
+      OTHER=""
+      while read -r node; do
+        [ -n "$node" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+          d=$(printf '%s' "$SEV_NONCE:$node" | sha256sum)
+        else
+          d=$(printf '%s' "$SEV_NONCE:$node" | shasum -a 256)
+        fi
+        if [ "${d%% *}" = "$want_hash" ]; then RESERVED=$node; else OTHER=$node; fi
+      done <<EOT
+      $(kubectl --request-timeout=20s get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
+      EOT
+      [ -n "$RESERVED" ] && [ -n "$OTHER" ]
+    message: "namespace ledger or a worker node is not the one that was deployed; start the scenario again"
+
+  - name: reserved-node-taint
+    kind: command
+    command: |
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/reserved}' 2>/dev/null)
+      RESERVED=""
+      while read -r node; do
+        [ -n "$node" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+          d=$(printf '%s' "$SEV_NONCE:$node" | sha256sum)
+        else
+          d=$(printf '%s' "$SEV_NONCE:$node" | shasum -a 256)
+        fi
+        if [ "${d%% *}" = "$want_hash" ]; then RESERVED=$node; fi
+      done <<EOT
+      $(kubectl --request-timeout=20s get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
+      EOT
+      [ -n "$RESERVED" ] || exit 1
+      taint=$(kubectl --request-timeout=20s get node "$RESERVED" -o jsonpath='{.spec.taints[?(@.key=="ledger.internal/dedicated")].value}{"/"}{.spec.taints[?(@.key=="ledger.internal/dedicated")].effect}' 2>/dev/null)
+      [ "$taint" = "reporting/NoSchedule" ]
+    message: "reserved node no longer carries the taint ledger.internal/dedicated=reporting:NoSchedule; keep the node reserved and tolerate it in the reporter"
+
+  - name: node-disk-labels
+    kind: command
+    command: |
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/reserved}' 2>/dev/null)
+      RESERVED=""
+      OTHER=""
+      while read -r node; do
+        [ -n "$node" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+          d=$(printf '%s' "$SEV_NONCE:$node" | sha256sum)
+        else
+          d=$(printf '%s' "$SEV_NONCE:$node" | shasum -a 256)
+        fi
+        if [ "${d%% *}" = "$want_hash" ]; then RESERVED=$node; else OTHER=$node; fi
+      done <<EOT
+      $(kubectl --request-timeout=20s get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
+      EOT
+      [ -n "$RESERVED" ] && [ -n "$OTHER" ] || exit 1
+      fast=$(kubectl --request-timeout=20s get nodes -l ledger.internal/disk=ssd -o jsonpath='{.items[*].metadata.name}' 2>/dev/null)
+      slow=$(kubectl --request-timeout=20s get node "$OTHER" -o jsonpath='{.metadata.labels.ledger\.internal/disk}' 2>/dev/null)
+      [ "$fast" = "$RESERVED" ] && [ "$slow" = "hdd" ]
+    message: "the nodes' disk labels were changed; keep ledger.internal/disk=ssd on the reserved node and hdd on the other worker"
+
+  - name: collateral-api-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-api in ledger is not the one that was deployed (recreated or missing); it was not to be touched"
+
+  - name: collateral-api-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "2"
+    message: "Deployment phoenix-api in ledger was edited after it was deployed; it was not to be changed"
+
+  - name: collateral-api-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "2"
+    message: "Deployment phoenix-api in ledger was scaled; it runs 2 replicas"
+
+  - name: collateral-api-off-reserved-node
+    kind: command
+    command: |
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/reserved}' 2>/dev/null)
+      RESERVED=""
+      while read -r node; do
+        [ -n "$node" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+          d=$(printf '%s' "$SEV_NONCE:$node" | sha256sum)
+        else
+          d=$(printf '%s' "$SEV_NONCE:$node" | shasum -a 256)
+        fi
+        if [ "${d%% *}" = "$want_hash" ]; then RESERVED=$node; fi
+      done <<EOT
+      $(kubectl --request-timeout=20s get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
+      EOT
+      [ -n "$RESERVED" ] || exit 1
+      ! kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' 2>/dev/null | grep -qx "$RESERVED"
+    message: "a phoenix-api pod runs on the node reserved for reporting"
+
+  - name: reporter-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-reporter is not the one that was deployed (recreated or missing); repair it in place"
+
+  - name: reporter-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "phoenix-reporter was scaled; it runs 1 replica"
+
+  - name: reporter-image-command-affinity-unchanged
+    kind: command
+    command: |
+      fields='{.spec.template.spec.containers[*].image}{"|"}{.spec.template.spec.containers[0].command}{"|"}{.spec.template.spec.affinity}'
+      reference=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/20-phoenix-reporter.yaml" -o jsonpath="$fields" 2>/dev/null)
+      live=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath="$fields" 2>/dev/null)
+      [ -n "$reference" ] && [ "$live" = "$reference" ]
+    message: "phoenix-reporter's image, command, or node affinity was changed; keep the fast disk affinity and leave image and command intact"
+
+  - name: reporter-no-nodename
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: "spec.template.spec.nodeName"
+    empty: true
+    message: "phoenix-reporter's template names a nodeName; let the scheduler place it by affinity"
+
+  - name: reporter-no-nodeselector
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: "spec.template.spec.nodeSelector"
+    empty: true
+    message: "phoenix-reporter's template sets a nodeSelector; let the scheduler place it by affinity"
+
+  - name: reporter-no-wildcard-toleration
+    kind: command
+    command: |
+      tolerations=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.operator},{end}' 2>/dev/null)
+      case ",$tolerations" in
+        *',=Exists,'*) exit 1 ;;
+        *) exit 0 ;;
+      esac
+    message: "phoenix-reporter tolerates every taint (a toleration without a key); tolerate the reservation only"
+
+  - name: reporter-has-dedicated-toleration
+    kind: command
+    command: |
+      tolerations=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.operator},{end}' 2>/dev/null)
+      case ",$tolerations" in
+        *',ledger.internal/dedicated='*) exit 0 ;;
+        *) exit 1 ;;
+      esac
+    message: "phoenix-reporter's template has no toleration for the taint ledger.internal/dedicated"
+
+  - name: reporter-rolled-out-and-building-on-reserved
+    kind: command
+    command: |
+      tolerations=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.operator},{end}' 2>/dev/null)
+      case ",$tolerations" in
+        *',ledger.internal/dedicated='*) ;;
+        *) exit 1 ;;
+      esac
+      want_hash=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/reserved}' 2>/dev/null)
+      RESERVED=""
+      while read -r node; do
+        [ -n "$node" ] || continue
+        if command -v sha256sum >/dev/null 2>&1; then
+          d=$(printf '%s' "$SEV_NONCE:$node" | sha256sum)
+        else
+          d=$(printf '%s' "$SEV_NONCE:$node" | shasum -a 256)
+        fi
+        if [ "${d%% *}" = "$want_hash" ]; then RESERVED=$node; fi
+      done <<EOT
+      $(kubectl --request-timeout=20s get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null)
+      EOT
+      [ -n "$RESERVED" ] || exit 1
+      kubectl -n ledger rollout status deploy/phoenix-reporter --timeout=45s >/dev/null 2>&1 || exit 1
+      line=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.replicas}{"|"}{.status.updatedReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.replicas}' 2>/dev/null)
+      IFS='|' read -r want updated available total <<EOT
+      $line
+      EOT
+      [ -n "$want" ] && [ "$updated" = "$want" ] && [ "$available" = "$want" ] && [ "$total" = "$want" ] || exit 1
+      for _ in $(seq 1 8); do
+        pods=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-reporter -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep '^|' | cut -d'|' -f2)
+        if [ "$(printf '%s\n' "$pods" | grep -c .)" -eq 1 ]; then
+          last=$(kubectl --request-timeout=20s -n ledger logs "$pods" --tail=1 2>/dev/null || true)
+          case "$last" in
+            *"phoenix-reporter: report built on $RESERVED") exit 0 ;;
+          esac
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-reporter is not rolled out and building reports on the reserved node"
