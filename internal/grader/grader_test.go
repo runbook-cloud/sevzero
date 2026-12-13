@@ -265,3 +265,226 @@ checks:
 		t.Fatal("expected executor error to propagate")
 	}
 }
+
+func TestEvalCommandEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	wantTwo := 2
+	eq := "expected"
+	neq := "forbidden"
+
+	suite := &Suite{
+		Version: 1,
+		Checks: []Check{
+			{Name: "custom-exit-pass", Kind: KindCommand, Command: "exit 2", ExitCode: &wantTwo, Message: "wanted 2"},
+			{Name: "equals-fail", Kind: KindCommand, Command: "echo other", Equals: &eq, Message: "equals mismatch"},
+			{Name: "not-equals-fail", Kind: KindCommand, Command: "echo forbidden", NotEquals: &neq, Message: "not_equals mismatch"},
+			{Name: "contains-fail", Kind: KindCommand, Command: "echo hello", Contains: "world", Message: "contains mismatch"},
+			{Name: "not-contains-fail", Kind: KindCommand, Command: "echo secret", NotContains: "secret", Message: "not_contains mismatch"},
+			{Name: "regex-fail", Kind: KindCommand, Command: "echo abc", Regex: "^[0-9]+$", Message: "regex mismatch"},
+			{Name: "regex-expanded-invalid", Kind: KindCommand, Command: "echo abc", Regex: "${BAD_RE}", Message: "bad expanded regex ${UNSET_VAR}"},
+		},
+	}
+
+	exec := fakeExec{fn: func(_ context.Context, script string, _ []string) (int, string, string, error) {
+		switch strings.TrimSpace(script) {
+		case "exit 2":
+			return 2, "", "", nil
+		case "echo other":
+			return 0, "other\n", "", nil
+		case "echo forbidden":
+			return 0, "forbidden\n", "", nil
+		case "echo hello":
+			return 0, "hello\n", "", nil
+		case "echo secret":
+			return 0, "secret\n", "", nil
+		default:
+			return 0, "abc\n", "", nil
+		}
+	}}
+
+	res, err := suite.Run(context.Background(), exec, []string{"BAD_RE=(["})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Passed {
+		t.Fatal("expected failures")
+	}
+	if len(res.Failures) != 6 {
+		t.Fatalf("expected 6 failures, got %d: %v", len(res.Failures), res.Failures)
+	}
+	if !strings.Contains(res.Output, "${UNSET_VAR}") {
+		t.Fatalf("expected undefined variable to remain unexpanded in output: %q", res.Output)
+	}
+
+	// Unknown kind bypasses Validate when constructed directly.
+	badSuite := &Suite{Checks: []Check{{Name: "bogus", Kind: "bogus", Message: "m"}}}
+	if _, err := badSuite.Run(context.Background(), exec, nil); err == nil {
+		t.Fatal("expected error for unsupported kind")
+	}
+}
+
+func TestEvalJSONPathEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	f1 := 1.0
+	f2 := 2.0
+	f5 := 5.0
+
+	suite := &Suite{
+		Version: 1,
+		Checks: []Check{
+			{Name: "probe-nonzero", Kind: KindJSONPath, Command: "fail", Path: "a", Message: "probe failed"},
+			{Name: "invalid-json", Kind: KindJSONPath, Command: "badjson", Path: "a", Message: "bad json"},
+			{Name: "path-not-found", Kind: KindJSONPath, Command: "doc", Path: "missing.key", Message: "missing"},
+			{Name: "not-empty-fail", Kind: KindJSONPath, Command: "doc", Path: "emptyStr", NotEmpty: true, Message: "empty"},
+			{Name: "empty-fail", Kind: KindJSONPath, Command: "doc", Path: "name", Empty: true, Message: "not empty"},
+			{Name: "string-mismatch", Kind: KindJSONPath, Command: "doc", Path: "name", Contains: "nope", Message: "bad name"},
+			{Name: "non-numeric", Kind: KindJSONPath, Command: "doc", Path: "name", GTE: &f1, Message: "not numeric"},
+			{Name: "lte-fail", Kind: KindJSONPath, Command: "doc", Path: "count", LTE: &f2, Message: "too high"},
+			{Name: "gt-fail", Kind: KindJSONPath, Command: "doc", Path: "count", GT: &f5, Message: "not greater"},
+			{Name: "lt-fail", Kind: KindJSONPath, Command: "doc", Path: "count", LT: &f2, Message: "not less"},
+			{Name: "string-number-pass", Kind: KindJSONPath, Command: "doc", Path: "strNum", GTE: &f2, Message: "str num"},
+			{Name: "single-quote-key-pass", Kind: KindJSONPath, Command: "doc", Path: "meta['a.b']", Contains: "v1", Message: "sq key"},
+			{Name: "float-stringify-pass", Kind: KindJSONPath, Command: "doc", Path: "ratio", Contains: "1.5", Message: "ratio"},
+			{Name: "bool-stringify-pass", Kind: KindJSONPath, Command: "doc", Path: "ready", Contains: "true", Message: "ready"},
+			{Name: "null-empty-pass", Kind: KindJSONPath, Command: "doc", Path: "nilVal", Empty: true, Message: "nil"},
+			{Name: "obj-stringify-pass", Kind: KindJSONPath, Command: "doc", Path: "nested", Contains: `"x":1`, Message: "nested"},
+		},
+	}
+
+	doc := `{
+		"emptyStr": "",
+		"name": "phoenix",
+		"count": 5,
+		"strNum": "3.5",
+		"ratio": 1.5,
+		"ready": true,
+		"nilVal": null,
+		"nested": {"x": 1},
+		"meta": {"a.b": "v1"}
+	}`
+
+	exec := fakeExec{fn: func(_ context.Context, script string, _ []string) (int, string, string, error) {
+		switch strings.TrimSpace(script) {
+		case "fail":
+			return 1, "", "err", nil
+		case "badjson":
+			return 0, "{not-json", "", nil
+		default:
+			return 0, doc, "", nil
+		}
+	}}
+
+	res, err := suite.Run(context.Background(), exec, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Failures) != 10 {
+		t.Fatalf("expected 10 failures, got %d: %v", len(res.Failures), res.Failures)
+	}
+
+	// Executor error propagation on json_path.
+	errExec := fakeExec{fn: func(_ context.Context, _ string, _ []string) (int, string, string, error) {
+		return 0, "", "", errors.New("boom")
+	}}
+	if _, err := (&Suite{Checks: []Check{{Name: "e", Kind: KindJSONPath, Command: "doc", Path: "a", Message: "m"}}}).Run(context.Background(), errExec, nil); err == nil {
+		t.Fatal("expected executor error")
+	}
+}
+
+func TestQueryJSONAndHelpersEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	// Nil traversal, out-of-bounds index, index on object, key on array, invalid path.
+	raw := []byte(`{"n": null, "arr": [1], "obj": {"k": "v"}}`)
+	for _, path := range []string{"n.sub", "arr[5]", "obj[0]", "arr.key"} {
+		if _, found, err := queryJSON(raw, path); err != nil || found {
+			t.Fatalf("queryJSON(%q) = found:%v err:%v, want found:false err:nil", path, found, err)
+		}
+	}
+	if _, _, err := queryJSON(raw, ""); err == nil {
+		t.Fatal("expected error for empty path")
+	}
+	if _, err := parsePath("$."); err == nil {
+		t.Fatal("expected error for root-only path")
+	}
+	if _, err := parsePath("..."); err == nil {
+		t.Fatal("expected error for dots-only path")
+	}
+
+	// asFloat64 types: int, int64, string, unsupported.
+	if v, ok := asFloat64(int(7)); !ok || v != 7 {
+		t.Fatalf("asFloat64(int) = %v, %v", v, ok)
+	}
+	if v, ok := asFloat64(int64(9)); !ok || v != 9 {
+		t.Fatalf("asFloat64(int64) = %v, %v", v, ok)
+	}
+	if v, ok := asFloat64(" 2.5 "); !ok || v != 2.5 {
+		t.Fatalf("asFloat64(string) = %v, %v", v, ok)
+	}
+	if _, ok := asFloat64(true); ok {
+		t.Fatal("asFloat64(bool) should be false")
+	}
+}
+
+func TestEvalFileAndHTTPEdgeCases(t *testing.T) {
+	t.Parallel()
+
+	falseVal := false
+	suite := &Suite{
+		Version: 1,
+		Checks: []Check{
+			{Name: "not-exists-still-there", Kind: KindFile, FilePath: "/tmp/a", NotExists: true, Message: "still there"},
+			{Name: "exists-false-still-there", Kind: KindFile, FilePath: "/tmp/a", Exists: &falseVal, Message: "exists false fail"},
+			{Name: "exists-false-missing-pass", Kind: KindFile, FilePath: "/tmp/gone", Exists: &falseVal, Message: "exists false pass"},
+			{Name: "unreadable-file", Kind: KindFile, FilePath: "/tmp/unreadable", Message: "unreadable"},
+			{Name: "content-mismatch", Kind: KindFile, FilePath: "/tmp/a", Contains: "needle", Message: "missing needle"},
+			{Name: "http-curl-error", Kind: KindHTTP, URL: "http://127.0.0.1/fail", Message: "curl fail"},
+			{Name: "http-empty-body-default-200", Kind: KindHTTP, URL: "http://127.0.0.1/empty", Message: "default 200"},
+			{Name: "http-invalid-status", Kind: KindHTTP, URL: "http://127.0.0.1/badstatus", Message: "bad status"},
+			{Name: "http-body-mismatch", Kind: KindHTTP, URL: "http://127.0.0.1/body", Contains: "pong", Message: "bad body"},
+		},
+	}
+
+	exec := fakeExec{fn: func(_ context.Context, script string, _ []string) (int, string, string, error) {
+		switch {
+		case strings.Contains(script, "/tmp/gone"):
+			return 44, "", "", nil
+		case strings.Contains(script, "/tmp/unreadable"):
+			return 1, "", "permission denied", nil
+		case strings.Contains(script, "/tmp/a"):
+			return 0, "haystack\n", "", nil
+		case strings.Contains(script, "http://127.0.0.1/fail"):
+			return 7, "", "connection refused", nil
+		case strings.Contains(script, "http://127.0.0.1/empty"):
+			return 0, "200\n", "", nil
+		case strings.Contains(script, "http://127.0.0.1/badstatus"):
+			return 0, "body\nnot-a-code\n", "", nil
+		case strings.Contains(script, "http://127.0.0.1/body"):
+			return 0, "wrong\n200\n", "", nil
+		default:
+			return 1, "", "", nil
+		}
+	}}
+
+	res, err := suite.Run(context.Background(), exec, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Failures) != 7 {
+		t.Fatalf("expected 7 failures, got %d: %v", len(res.Failures), res.Failures)
+	}
+
+	errExec := fakeExec{fn: func(_ context.Context, _ string, _ []string) (int, string, string, error) {
+		return 0, "", "", errors.New("io down")
+	}}
+	for _, c := range []Check{
+		{Name: "file-err", Kind: KindFile, FilePath: "/tmp/a", Message: "m"},
+		{Name: "http-err", Kind: KindHTTP, URL: "http://127.0.0.1/", Message: "m"},
+	} {
+		if _, err := (&Suite{Checks: []Check{c}}).Run(context.Background(), errExec, nil); err == nil {
+			t.Fatalf("expected executor error for %s", c.Name)
+		}
+	}
+}

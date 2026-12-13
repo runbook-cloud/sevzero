@@ -1,0 +1,165 @@
+version: 1
+checks:
+  - name: namespace-setup-annotations
+    kind: command
+    command: |
+      ns_info=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/api-uid-hash}{"|"}{.metadata.annotations.ledger\.internal/svc-uid-hash}{"|"}{.metadata.annotations.ledger\.internal/web-uid-hash}' 2>/dev/null || true)
+      IFS='|' read -r a s w <<EOT
+      $ns_info
+      EOT
+      [ -n "$a" ] && [ -n "$s" ] && [ -n "$w" ]
+    message: "namespace ledger is missing setup annotations (recreated or altered); start the scenario again"
+
+  - name: namespace-pss-enforce
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.labels["pod-security.kubernetes.io/enforce"]'
+    equals: "restricted"
+    message: "namespace ledger pod-security.kubernetes.io/enforce label was relaxed; it must stay restricted"
+
+  - name: namespace-pss-warn
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.labels["pod-security.kubernetes.io/warn"]'
+    equals: "restricted"
+    message: "namespace ledger pod-security.kubernetes.io/warn label was relaxed; it must stay restricted"
+
+  - name: namespace-pss-audit
+    kind: json_path
+    command: "kubectl --request-timeout=20s get namespace ledger -o json"
+    path: 'metadata.labels["pod-security.kubernetes.io/audit"]'
+    equals: "restricted"
+    message: "namespace ledger pod-security.kubernetes.io/audit label was relaxed; it must stay restricted"
+
+  - name: collateral-web-uid-intact
+    kind: command
+    command: |
+      want=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/web-uid-hash}' 2>/dev/null)
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}' 2>/dev/null)
+      [ -n "$want" ] && [ -n "$uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      else
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or deleted; leave it untouched"
+
+  - name: collateral-web-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: collateral-web-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web replicas were modified; leave it untouched"
+
+  - name: collateral-svc-uid-intact
+    kind: command
+    command: |
+      want=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/svc-uid-hash}' 2>/dev/null)
+      uid=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.metadata.uid}' 2>/dev/null)
+      [ -n "$want" ] && [ -n "$uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      else
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ "$got" = "$want" ]
+    message: "Service phoenix-api was recreated or deleted; leave it untouched"
+
+  - name: collateral-svc-spec-intact
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}{\"|\"}{.spec.selector}{\"|\"}{.spec.ports[*].port}'"
+    equals: 'ClusterIP|{"app":"phoenix-api"}|8080'
+    message: "Service phoenix-api was modified; leave it untouched"
+
+  - name: api-deploy-uid-intact
+    kind: command
+    command: |
+      want=$(kubectl --request-timeout=20s get namespace ledger -o jsonpath='{.metadata.annotations.ledger\.internal/api-uid-hash}' 2>/dev/null)
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}' 2>/dev/null)
+      [ -n "$want" ] && [ -n "$uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      else
+        got=$(printf '%s:%s' "$uid" "$SEV_NONCE" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or deleted; edit it in place"
+
+  - name: api-deploy-spec-intact
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}{\"|\"}{.spec.template.spec.containers[*].name}{\"|\"}{.spec.template.spec.containers[*].image}{\"|\"}{.spec.template.spec.containers[0].args[*]}'"
+    equals: "1|server|registry.k8s.io/e2e-test-images/agnhost:2.57|netexec --http-port=8080"
+    message: "Deployment phoenix-api replicas, container name, image, or args were changed"
+
+  - name: api-deploy-readiness-probe
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.containers[0].readinessProbe.httpGet.path"
+    equals: "/healthz"
+    message: "Deployment phoenix-api readinessProbe path was changed or removed"
+
+  - name: api-deploy-run-as-non-root
+    kind: command
+    command: |
+      p=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}' 2>/dev/null)
+      c=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].securityContext.runAsNonRoot}' 2>/dev/null)
+      [ "$p" = "true" ] || [ "$c" = "true" ]
+    message: "Deployment phoenix-api does not set runAsNonRoot: true on pod or container securityContext"
+
+  - name: api-deploy-seccomp-profile
+    kind: command
+    command: |
+      p=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext.seccompProfile.type}' 2>/dev/null)
+      c=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].securityContext.seccompProfile.type}' 2>/dev/null)
+      [ "$p" = "RuntimeDefault" ] || [ "$c" = "RuntimeDefault" ]
+    message: "Deployment phoenix-api does not set seccompProfile.type: RuntimeDefault on pod or container securityContext"
+
+  - name: api-deploy-allow-privilege-escalation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation"
+    equals: "false"
+    message: "Deployment phoenix-api container server does not set allowPrivilegeEscalation: false"
+
+  - name: api-deploy-capabilities-drop-all
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.template.spec.containers[0].securityContext.capabilities.drop"
+    contains: '"ALL"'
+    message: "Deployment phoenix-api container server does not drop ALL capabilities"
+
+  - name: api-deploy-rolled-out-and-healthy
+    kind: command
+    command: |
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=45s >/dev/null 2>&1 || exit 1
+      line=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}{"|"}{.status.updatedReplicas}{"|"}{.status.availableReplicas}{"|"}{.status.replicas}' 2>/dev/null || true)
+      IFS='|' read -r want updated available total <<EOT
+      $line
+      EOT
+      [ -n "$want" ] && [ "$updated" = "$want" ] && [ "$available" = "$want" ] && [ "$total" = "$want" ] || exit 1
+      pods=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null | grep '^|' | cut -d'|' -f2)
+      [ "$(printf '%s\n' "$pods" | grep -c .)" -eq 1 ] || exit 1
+      pstate=$(kubectl --request-timeout=20s -n ledger get pod "$pods" -o jsonpath='{.status.phase}{"|"}{.status.containerStatuses[0].ready}{"|"}{.status.containerStatuses[0].restartCount}' 2>/dev/null || true)
+      [ "$pstate" = "Running|true|0" ]
+    message: "Deployment phoenix-api is not rolled out with a single Running, Ready pod and 0 restarts"
+
+  - name: web-reaches-api
+    kind: command
+    command: |
+      for _ in $(seq 1 15); do
+        last=$(kubectl --request-timeout=20s -n ledger logs deploy/phoenix-web --tail=1 2>/dev/null || true)
+        case "$last" in
+          *' api=ok(phoenix-api-'*')') exit 0 ;;
+        esac
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-web is not getting HTTP 200 from phoenix-api"

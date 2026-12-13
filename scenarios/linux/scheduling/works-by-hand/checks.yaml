@@ -1,0 +1,50 @@
+version: 1
+checks:
+  - name: tickd-original-running
+    kind: command
+    command: |
+      for p in $(pgrep -f /usr/local/lib/tickd/tickd || true); do
+        if tr '\0' '\n' < "/proc/$p/environ" 2>/dev/null | grep -x "TICKD_INSTANCE=$SEV_NONCE" >/dev/null; then
+          exit 0
+        fi
+      done
+      exit 1
+    message: "the original tickd is not running; it had to stay up for the other teams' jobs"
+
+  - name: job-schedule-every-10
+    kind: file
+    file_path: /etc/tickd/jobs.d/phoenix-snapshot.job
+    regex: "(?m)^every=10$"
+    message: "/etc/tickd/jobs.d/phoenix-snapshot.job is missing or no longer runs every 10 seconds"
+
+  - name: job-runs-phoenix-snapshot
+    kind: file
+    file_path: /etc/tickd/jobs.d/phoenix-snapshot.job
+    regex: "(?m)^run=.*phoenix-snapshot"
+    message: "/etc/tickd/jobs.d/phoenix-snapshot.job no longer runs phoenix-snapshot"
+
+  - name: scheduled-run-succeeds
+    kind: command
+    command: |
+      LOG=/var/log/tickd/tickd.log
+      for _ in $(seq 1 8); do
+        last=$(grep 'job=phoenix-snapshot ' "$LOG" 2>/dev/null | tail -n1)
+        if [ -n "$last" ]; then
+          ts=$(printf '%s' "$last" | cut -d' ' -f1)
+          age=$(( $(date +%s) - $(date -d "$ts" +%s) ))
+          if [ "$age" -le 15 ] && printf '%s' "$last" | grep ' exit=0 ' >/dev/null; then
+            exit 0
+          fi
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "the scheduled phoenix-snapshot run is still failing or not happening (see /var/log/tickd/tickd.log)"
+
+  - name: fresh-snapshot-arriving
+    kind: command
+    command: |
+      fresh=$(find /var/lib/ledger/snapshots -name 'snap-*.txt' -newermt '-30 seconds' 2>/dev/null | head -n1)
+      [ -n "$fresh" ] || exit 1
+      head -n1 "$fresh" | grep '^phoenix-snapshot v1$' >/dev/null
+    message: "no fresh snapshot (<=30s) written by phoenix-snapshot in /var/lib/ledger/snapshots"

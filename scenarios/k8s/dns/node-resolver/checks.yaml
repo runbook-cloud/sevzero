@@ -1,0 +1,120 @@
+version: 1
+checks:
+  - name: api-deploy-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-api in ledger is not the one that was deployed (recreated or missing); it was not to be touched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "2"
+    message: "Deployment phoenix-api in ledger was edited after it was deployed; it was not to be changed"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api in ledger was scaled; it runs 1 replica"
+
+  - name: web-deploy-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-web in ledger is not the one that was deployed (recreated or missing); it was not to be touched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "2"
+    message: "Deployment phoenix-web in ledger was edited after it was deployed; it was not to be changed"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web in ledger was scaled; it runs 1 replica"
+
+  - name: reporter-deploy-nonce
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: 'metadata.annotations["ledger.internal/instance"]'
+    equals: "${SEV_NONCE}"
+    message: "Deployment phoenix-reporter is not the one that was deployed (recreated or missing); fix it in place"
+
+  - name: reporter-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "phoenix-reporter was scaled; it runs 1 replica"
+
+  - name: reporter-source-url
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name==\"REPORT_SOURCE\")].value}'"
+    equals: "http://phoenix-api.ledger.svc.cluster.local:8080/hostname"
+    message: "REPORT_SOURCE was changed; the URL stays, the pod has to be able to resolve it"
+
+  - name: reporter-image
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.containers[*].image}'"
+    equals: "quay.io/curl/curl:8.22.0"
+    message: "phoenix-reporter's containers were changed"
+
+  - name: reporter-no-host-aliases
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.hostAliases}'"
+    equals: ""
+    message: "phoenix-reporter has hostAliases; a hosts entry goes stale the day the Service is recreated"
+
+  - name: reporter-no-host-network
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.hostNetwork}'"
+    not_equals: "true"
+    message: "phoenix-reporter runs on the host network; that is the setup it was moved away from"
+
+  - name: reporter-no-dns-config
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.dnsConfig}'"
+    equals: ""
+    message: "phoenix-reporter has a hand-written dnsConfig; let the kubelet write the resolver configuration"
+
+  - name: reporter-dns-policy
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o json"
+    path: "spec.template.spec.dnsPolicy"
+    equals: "ClusterFirst"
+    message: "phoenix-reporter's dnsPolicy must be ClusterFirst"
+
+  - name: reporter-command-matches-web
+    kind: command
+    command: |
+      command=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-reporter -o jsonpath='{.spec.template.spec.containers[0].command[2]}' 2>/dev/null)
+      reference=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command[2]}' 2>/dev/null)
+      [ -n "$command" ] && [ "$command" = "$reference" ]
+    message: "phoenix-reporter's command was changed; it runs the same loop as phoenix-web"
+
+  - name: reporter-rolled-out
+    kind: command
+    command: "kubectl -n ledger rollout status deploy/phoenix-reporter --timeout=45s >/dev/null 2>&1"
+    message: "phoenix-reporter has not finished rolling out"
+
+  - name: reporter-pulls-from-source
+    kind: command
+    command: |
+      for _ in $(seq 1 12); do
+        last=$(kubectl --request-timeout=20s -n ledger logs deploy/phoenix-reporter --tail=1 2>/dev/null)
+        case "$last" in
+          *"ok: pulled from http://phoenix-api.ledger.svc.cluster.local:8080/hostname"*) exit 0 ;;
+        esac
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-reporter still cannot pull from http://phoenix-api.ledger.svc.cluster.local:8080/hostname"
