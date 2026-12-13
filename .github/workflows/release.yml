@@ -28,6 +28,7 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          cache: false
       - name: Cross-compile and package archives
         run: |
           set -euo pipefail
