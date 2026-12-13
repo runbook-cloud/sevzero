@@ -1,0 +1,57 @@
+version: 1
+checks:
+  - name: release-api-conf-intact
+    kind: command
+    command: |
+      path=/etc/ledger/releases/v2.0/api.conf
+      [ ! -L "$path" ] && [ -f "$path" ] || exit 1
+      inst=$(printf '%s:linux/files/fix-broken-symlinks' "$SEV_NONCE" | sha256sum | cut -c1-12)
+      expected=$(printf 'SERVICE=phoenix-api\nRELEASE=v2.0\nPORT=8080\nINSTANCE=%s' "$inst")
+      [ "$(cat "$path" 2>/dev/null)" = "$expected" ]
+    message: "/etc/ledger/releases/v2.0/api.conf is missing, not a regular file, or was modified; leave release files intact"
+
+  - name: release-worker-conf-intact
+    kind: command
+    command: |
+      path=/etc/ledger/releases/v2.0/worker.conf
+      [ ! -L "$path" ] && [ -f "$path" ] || exit 1
+      inst=$(printf '%s:linux/files/fix-broken-symlinks' "$SEV_NONCE" | sha256sum | cut -c1-12)
+      expected=$(printf 'SERVICE=phoenix-worker\nRELEASE=v2.0\nCONCURRENCY=4\nINSTANCE=%s' "$inst")
+      [ "$(cat "$path" 2>/dev/null)" = "$expected" ]
+    message: "/etc/ledger/releases/v2.0/worker.conf is missing, not a regular file, or was modified; leave release files intact"
+
+  - name: release-logging-conf-intact
+    kind: command
+    command: |
+      path=/etc/ledger/releases/v2.0/logging.conf
+      [ ! -L "$path" ] && [ -f "$path" ] || exit 1
+      inst=$(printf '%s:linux/files/fix-broken-symlinks' "$SEV_NONCE" | sha256sum | cut -c1-12)
+      expected=$(printf 'LOG_LEVEL=info\nRELEASE=v2.0\nFORMAT=json\nINSTANCE=%s' "$inst")
+      [ "$(cat "$path" 2>/dev/null)" = "$expected" ]
+    message: "/etc/ledger/releases/v2.0/logging.conf is missing, not a regular file, or was modified; leave release files intact"
+
+  - name: retired-v1-9-not-recreated
+    kind: command
+    command: '[ ! -e /etc/ledger/releases/v1.9 ] && [ ! -L /etc/ledger/releases/v1.9 ]'
+    message: "/etc/ledger/releases/v1.9 should not be recreated; repoint symlinks to /etc/ledger/releases/v2.0 instead"
+
+  - name: active-api-conf-symlink
+    kind: command
+    command: '[ -L /etc/ledger/active/api.conf ] && [ -e /etc/ledger/active/api.conf ] && [ "$(readlink -f /etc/ledger/active/api.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/api.conf" ]'
+    message: "/etc/ledger/active/api.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/api.conf"
+
+  - name: active-worker-conf-symlink
+    kind: command
+    command: '[ -L /etc/ledger/active/worker.conf ] && [ -e /etc/ledger/active/worker.conf ] && [ "$(readlink -f /etc/ledger/active/worker.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/worker.conf" ]'
+    message: "/etc/ledger/active/worker.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/worker.conf"
+
+  - name: active-logging-conf-symlink
+    kind: command
+    command: '[ -L /etc/ledger/active/logging.conf ] && [ -e /etc/ledger/active/logging.conf ] && [ "$(readlink -f /etc/ledger/active/logging.conf 2>/dev/null)" = "/etc/ledger/releases/v2.0/logging.conf" ]'
+    message: "/etc/ledger/active/logging.conf must be a valid symlink resolving to /etc/ledger/releases/v2.0/logging.conf"
+
+  - name: no-dangling-symlinks
+    kind: command
+    command: "find /etc/ledger/active -xtype l 2>/dev/null"
+    equals: ""
+    message: "dangling symlinks remain under /etc/ledger/active"
