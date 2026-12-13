@@ -38,6 +38,10 @@ func TestParseAndValidateErrors(t *testing.T) {
 		{"file missing file_path", "checks:\n  - name: a\n    kind: file\n    message: m\n"},
 		{"http missing url", "checks:\n  - name: a\n    kind: http\n    message: m\n"},
 		{"unknown kind", "checks:\n  - name: a\n    kind: dns\n    message: m\n"},
+		{"negative missing name", "checks:\n  - name: a\n    kind: command\n    command: true\n    message: m\nnegative:\n  - why: bad\n    run: true\n"},
+		{"negative duplicate name", "checks:\n  - name: a\n    kind: command\n    command: true\n    message: m\nnegative:\n  - name: dup\n    why: bad\n    run: true\n  - name: dup\n    why: worse\n    run: true\n"},
+		{"negative missing why", "checks:\n  - name: a\n    kind: command\n    command: true\n    message: m\nnegative:\n  - name: s1\n    run: true\n"},
+		{"negative missing run", "checks:\n  - name: a\n    kind: command\n    command: true\n    message: m\nnegative:\n  - name: s1\n    why: bad\n"},
 	}
 
 	for _, tc := range cases {
@@ -62,6 +66,10 @@ checks:
     command: "echo pong"
     contains: "pong"
     message: "service did not reply pong"
+negative:
+  - name: fake-pong
+    why: "echoing pong without starting the service hides the bug"
+    run: "echo fake"
 `
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
@@ -72,6 +80,9 @@ checks:
 	}
 	if len(suite.Checks) != 1 || suite.Checks[0].Name != "ping" {
 		t.Fatalf("unexpected suite: %+v", suite)
+	}
+	if len(suite.Negative) != 1 || suite.Negative[0].Name != "fake-pong" {
+		t.Fatalf("unexpected negative cases: %+v", suite.Negative)
 	}
 	if _, err := Load(filepath.Join(dir, "missing.yaml")); err == nil {
 		t.Fatal("expected error for missing file")

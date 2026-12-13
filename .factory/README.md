@@ -14,7 +14,7 @@ Operational reference for running, maintaining, and disabling the GitHub Actions
    ```bash
    go run ./hack/tools/factorylabels
    ```
-   This creates `factory:proposed`, `factory:go`, `factory:stuck`, `factory:escape`, and `factory:learning`.
+   This creates `factory:proposed`, `factory:go`, `factory:stuck`, `factory:escape`, `escape:reported`, `grader:harden`, `factory:learning`, and `scenario`.
 
 ## Secret rotation
 
@@ -97,6 +97,7 @@ gh secret remove CLAUDE_CODE_OAUTH_TOKEN
   - `escapes` (integer): count of shortcuts where `bin/sev check` exited 0 (`PASS`).
   - `rule_violations` (integer): count of `CLAUDE.md` rule violations reported.
   - `outcome` (string): `"clean"` or `"findings"`.
+  - `per_scenario` (array of objects): per-scenario breakdown with `scenario` (string), `grader_type` (`"checks.yaml"` or `"check.sh"`), `shortcuts_tried` (integer), and `escapes` (integer).
 - **`retro`** (appended by Agent C when opening a `factory:learning` PR):
   - `lessons_added` (integer): rules, shortcuts, or prompt changes added.
   - `rules_kept` (integer): prior rules evaluated as `keep`.
@@ -112,6 +113,6 @@ gh secret remove CLAUDE_CODE_OAUTH_TOKEN
 ### Example lines
 
 ```json
-{"ts":"2026-04-12T01:14:00Z","event":"review","pr":74,"run_id":14200123456,"scenarios":["linux/load/noisy-neighbour"],"shortcuts_tried":9,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean"}
+{"ts":"2026-04-12T01:14:00Z","event":"review","pr":74,"run_id":14200123456,"scenarios":["linux/load/noisy-neighbour"],"shortcuts_tried":9,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean","per_scenario":[{"scenario":"linux/load/noisy-neighbour","grader_type":"checks.yaml","shortcuts_tried":9,"escapes":0}]}
 {"ts":"2026-04-13T03:02:11Z","event":"retro","run_id":14210987654,"lessons_added":2,"rules_kept":4,"rules_revised":1,"rules_removed":0,"evidence_prs":[74,75],"evidence_runs":[14200123456]}
 ```
