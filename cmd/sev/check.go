@@ -9,9 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 var guidedStepPattern = regexp.MustCompile(`^STEP\s+([1-9][0-9]*):\s*(PASS|FAIL)\b`)

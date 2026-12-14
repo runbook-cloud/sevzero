@@ -108,7 +108,7 @@ func resolveBase(cfg config, r runner) (base, why string) {
 			}
 		}
 		return "", "the checkout is not the merge of a pull request into its base"
-	case "push":
+	case "push", "merge_group":
 		if cfg.Before == "" || strings.Trim(cfg.Before, "0") == "" {
 			return "", "the branch is new, there is no commit to compare with"
 		}

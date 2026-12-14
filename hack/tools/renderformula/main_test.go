@@ -31,7 +31,7 @@ func TestRenderToStdoutAndFile(t *testing.T) {
 	}
 	got := stdout.String()
 	for _, want := range []string{
-		`url "https://github.com/thiha-min-thant/sevzero/releases/download/v1.0.0/sev_v1.0.0_darwin_arm64.tar.gz"`,
+		`url "https://github.com/runbook-cloud/sevzero/releases/download/v1.0.0/sev_v1.0.0_darwin_arm64.tar.gz"`,
 		`sha256 "1761c16813c810444b3a21ceb979685fe6bccb4e21766c2368ad65b9af93ce4f"`,
 		`sha256 "0e4d17b68c18ecbd0f426575d1690ae6860230f469e3302d9762f3ad1b78d7ba"`,
 		`sha256 "a872fed4f5de8979b898119fcb90c4d8a49118bcc77191081c7f2217599a7078"`,

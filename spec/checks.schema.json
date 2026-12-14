@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/thiha-min-thant/sevzero/spec/checks.schema.json",
+  "$id": "https://github.com/runbook-cloud/sevzero/spec/checks.schema.json",
   "title": "sevzero declarative checks",
   "description": "Declarative grading suite for one sevzero scenario, stored as checks.yaml next to scenario.yaml.",
   "type": "object",

@@ -30,8 +30,8 @@ func fakeHTTPClient(status int, body string) *http.Client {
 }
 
 const testBaselineJSON = `{
-  "repo": "github.com/thiha-min-thant/sevzero",
-  "api_url": "https://api.scorecard.dev/projects/github.com/thiha-min-thant/sevzero",
+  "repo": "github.com/runbook-cloud/sevzero",
+  "api_url": "https://api.scorecard.dev/projects/github.com/runbook-cloud/sevzero",
   "min_score": 7.5,
   "checks": {
     "Branch-Protection": 10,
@@ -46,7 +46,7 @@ const testBaselineJSON = `{
 const passingReportJSON = `{
   "date": "2026-12-13",
   "repo": {
-    "name": "github.com/thiha-min-thant/sevzero",
+    "name": "github.com/runbook-cloud/sevzero",
     "commit": "1041d3c"
   },
   "score": 8.4,
@@ -63,7 +63,7 @@ const passingReportJSON = `{
 const regressedReportJSON = `{
   "date": "2026-12-13",
   "repo": {
-    "name": "github.com/thiha-min-thant/sevzero",
+    "name": "github.com/runbook-cloud/sevzero",
     "commit": "deadbeef1234"
   },
   "score": 6.8,
@@ -146,7 +146,7 @@ func TestRunDetectsMissingCheck(t *testing.T) {
 	writeTestFile(t, dir, ".github/scorecard-baseline.json", testBaselineJSON)
 	writeTestFile(t, dir, "missing.json", `{
   "date": "2026-12-13",
-  "repo": {"name": "github.com/thiha-min-thant/sevzero", "commit": "abc123"},
+  "repo": {"name": "github.com/runbook-cloud/sevzero", "commit": "abc123"},
   "score": 8.0,
   "checks": [
     {"name": "Branch-Protection", "score": 10, "reason": "ok"},
@@ -174,7 +174,7 @@ func TestRunFetchesLiveAPI(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	client := fakeHTTPClient(http.StatusOK, passingReportJSON)
-	code := run([]string{"--root", dir, "--url", "https://api.scorecard.dev/projects/github.com/thiha-min-thant/sevzero"}, &stdout, &stderr, client)
+	code := run([]string{"--root", dir, "--url", "https://api.scorecard.dev/projects/github.com/runbook-cloud/sevzero"}, &stdout, &stderr, client)
 	if code != 0 {
 		t.Fatalf("expected exit 0 from live fetch, got %d; stderr=%q", code, stderr.String())
 	}

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/thiha-min-thant/sevzero/internal/history"
+	"github.com/runbook-cloud/sevzero/internal/history"
 )
 
 func newReviewCmd(a *app) *cobra.Command {

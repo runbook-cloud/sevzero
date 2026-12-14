@@ -57,7 +57,7 @@ an individual is officially representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the project maintainer via
-[GitHub private vulnerability reporting](https://github.com/thiha-min-thant/sevzero/security/advisories/new)
+[GitHub private vulnerability reporting](https://github.com/runbook-cloud/sevzero/security/advisories/new)
 or by opening a direct contact through the maintainer's GitHub profile
 (`@thiha-min-thant`). All complaints will be reviewed and investigated promptly
 and fairly.

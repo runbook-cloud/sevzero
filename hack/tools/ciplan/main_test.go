@@ -118,6 +118,17 @@ func TestResolveBase(t *testing.T) {
 		}
 	})
 
+	t.Run("merge_group base sha", func(t *testing.T) {
+		t.Parallel()
+		r := &fakeRunner{results: map[string]fakeResult{
+			"git fetch -q --no-tags --depth=1 origin deadbeef": {},
+		}}
+		base, why := resolveBase(config{Event: "merge_group", Before: "deadbeef"}, r)
+		if base != "deadbeef" || why != "" {
+			t.Fatalf("got base=%q why=%q, want deadbeef / empty", base, why)
+		}
+	})
+
 	t.Run("push fetch ok", func(t *testing.T) {
 		t.Parallel()
 		r := &fakeRunner{results: map[string]fakeResult{

@@ -23,7 +23,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/exam"
 )
 
 const (

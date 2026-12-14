@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
-	"github.com/thiha-min-thant/sevzero/internal/mock"
-	"github.com/thiha-min-thant/sevzero/internal/quiz"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/mock"
+	"github.com/runbook-cloud/sevzero/internal/quiz"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 func writeTwoQuestionBank(t *testing.T, dir, examID string) {

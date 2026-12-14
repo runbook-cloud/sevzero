@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 type fakeRuntime struct {

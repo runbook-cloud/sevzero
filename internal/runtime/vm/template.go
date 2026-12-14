@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 // TemplateParams controls the generated Lima instance YAML.

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/scenario/affected"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/scenario/affected"
 )
 
 // affectedSince narrows specs to the scenarios that the difference between

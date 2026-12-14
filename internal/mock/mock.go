@@ -19,10 +19,10 @@ import (
 	"sort"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
-	"github.com/thiha-min-thant/sevzero/internal/quiz"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/quiz"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // WorkShare is the part of a hands-on sitting that the playlist's time

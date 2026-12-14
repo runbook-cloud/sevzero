@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/history"
-	"github.com/thiha-min-thant/sevzero/internal/quiz"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/history"
+	"github.com/runbook-cloud/sevzero/internal/quiz"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 func newHistoryTestApp(t *testing.T, scenariosDir, quizzesDir, homeDir string, now time.Time) (*app, *bytes.Buffer) {

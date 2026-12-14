@@ -34,29 +34,29 @@ type formulaData struct {
 var formulaTmpl = template.Must(template.New("sev.rb").Parse(`# Rendered by hack/tools/renderformula from release checksums.txt.
 class Sev < Formula
   desc "Practice Linux and Kubernetes troubleshooting in broken sandboxes"
-  homepage "https://github.com/thiha-min-thant/sevzero"
+  homepage "https://github.com/runbook-cloud/sevzero"
   license "Apache-2.0"
 
   on_macos do
     on_arm do
-      url "https://github.com/thiha-min-thant/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_darwin_arm64.tar.gz"
+      url "https://github.com/runbook-cloud/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_darwin_arm64.tar.gz"
       sha256 "{{.SHADarwinArm64}}"
     end
 
     on_intel do
-      url "https://github.com/thiha-min-thant/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_darwin_amd64.tar.gz"
+      url "https://github.com/runbook-cloud/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_darwin_amd64.tar.gz"
       sha256 "{{.SHADarwinAmd64}}"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/thiha-min-thant/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_linux_arm64.tar.gz"
+      url "https://github.com/runbook-cloud/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_linux_arm64.tar.gz"
       sha256 "{{.SHALinuxArm64}}"
     end
 
     on_intel do
-      url "https://github.com/thiha-min-thant/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_linux_amd64.tar.gz"
+      url "https://github.com/runbook-cloud/sevzero/releases/download/v{{.Version}}/sev_v{{.Version}}_linux_amd64.tar.gz"
       sha256 "{{.SHALinuxAmd64}}"
     end
   end

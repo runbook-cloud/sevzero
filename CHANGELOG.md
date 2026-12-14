@@ -120,10 +120,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offline `check.sh` test harness (`hack/offline-checks/run.sh`) and affected-only CI validation (`sev validate --since`).
 - Release workflow with cross-platform archives (`darwin`/`linux`, `amd64`/`arm64`), SHA-256 checksums, and SLSA build provenance attestation.
 
-[Unreleased]: https://github.com/thiha-min-thant/sevzero/compare/v0.4.1...HEAD
-[0.4.1]: https://github.com/thiha-min-thant/sevzero/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/thiha-min-thant/sevzero/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/thiha-min-thant/sevzero/compare/v0.2.1...v0.3.0
-[0.2.1]: https://github.com/thiha-min-thant/sevzero/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/thiha-min-thant/sevzero/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/thiha-min-thant/sevzero/releases/tag/v0.1.0
+[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.0.0...HEAD
+[0.4.1]: https://github.com/runbook-cloud/sevzero/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/runbook-cloud/sevzero/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/runbook-cloud/sevzero/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/runbook-cloud/sevzero/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/runbook-cloud/sevzero/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/runbook-cloud/sevzero/releases/tag/v0.1.0

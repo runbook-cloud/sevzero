@@ -13,10 +13,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/grader"
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/grader"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // Step is one stage of the loop and how it went.

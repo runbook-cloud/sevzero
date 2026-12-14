@@ -8,11 +8,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/thiha-min-thant/sevzero/internal/mock"
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/runtime/kind"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/mock"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/runtime/kind"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 func newStartCmd(a *app) *cobra.Command {

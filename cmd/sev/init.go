@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const defaultInitRepoURL = "https://github.com/thiha-min-thant/sevzero.git"
+const defaultInitRepoURL = "https://github.com/runbook-cloud/sevzero.git"
 
 type initRunner struct {
 	lookPath func(file string) (string, error)

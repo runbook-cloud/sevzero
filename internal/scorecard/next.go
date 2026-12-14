@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/thiha-min-thant/sevzero/internal/exam"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 const shortScenarioLimit = 15 * time.Minute

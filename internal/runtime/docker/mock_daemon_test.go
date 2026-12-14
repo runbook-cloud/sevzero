@@ -20,9 +20,9 @@ import (
 
 	"github.com/moby/moby/client"
 
-	"github.com/thiha-min-thant/sevzero/internal/runtime"
-	"github.com/thiha-min-thant/sevzero/internal/scenario"
-	"github.com/thiha-min-thant/sevzero/internal/session"
+	"github.com/runbook-cloud/sevzero/internal/runtime"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
+	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
 // halfCloseConn wraps net.Pipe with CloseWrite support while preserving
