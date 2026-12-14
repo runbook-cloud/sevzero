@@ -7,27 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-14
+
 ### Added
 
-- OpenSSF Scorecard and Best Practices anti-regression gates: `.github/scorecard-baseline.json`, `hack/tools/scorecardgate`, and `.github/workflows/scorecard-gate.yml` (weekly regression check opening `security` + `scorecard-regression` issues); pre-merge workflow security checks (`hack/tools/workflowcheck` and checksum-pinned `zizmor v1.33.1` in `.github/workflows/ci.yml`); and `docs/openssf-evidence.md` verified by `hack/tools/evidencecheck` in CI.
-- Declarative Go scenario grader (`internal/grader`, optional `checks.yaml`) supporting `command`, `json_path`, `file`, and `http` assertions with `${SEV_*}` variable expansion and guided step reporting across `docker`, `kind`, and `vm` runtimes.
+- Declarative Go scenario grader (`internal/grader`, optional `checks.yaml`) supporting `command`, `json_path`, `file`, and `http` assertions with `${SEV_*}` variable expansion, guided step reporting across `docker`, `kind`, and `vm` runtimes, and `negative:` shortcut regression tests enforced by `sev validate`.
+- Factory v2 automation and guardrails: red-team `checks.yaml` auditing across six attack classes, CODEOWNER-gated community escape triage (`triage:go` + `escape:reported`) in `.github/workflows/factory-review.yml`, per-scenario escape-rate tracking and `grader:harden` prioritization in `.github/workflows/factory-retro.yml`, deterministic documentation generator (`hack/tools/docsgen`, `make docs`, CI `docs-drift`), and the 4th factory agent (`.github/workflows/factory-docs.yml`, `.factory/prompts/docs.md`).
+- OpenSSF Scorecard and Best Practices anti-regression gates: `.github/scorecard-baseline.json`, `hack/tools/scorecardgate`, and `.github/workflows/scorecard-gate.yml`; pre-merge workflow security checks (`hack/tools/workflowcheck` and checksum-pinned `zizmor v1.33.1` in `.github/workflows/ci.yml`); and `docs/openssf-evidence.md` verified by `hack/tools/evidencecheck` in CI.
 - Two Chaos Mesh Phase 2 scenarios: `k8s/dns/chaos-dns-error` (`DNSChaos` + `chaos-dns-server`) and `k8s/networking/chaos-http-abort` (`HTTPChaos` + `PodHttpChaos`).
-- Three host-level LFCS Linux VM scenarios (`runtime: vm`): `linux/storage/configure-nfs-mount` (NFSv4 export and `/etc/fstab` mount), `linux/logging/persistent-journald-storage`, and `linux/scheduling/fix-cron-and-at-jobs`.
+- Four host-level LFCS Linux VM scenarios (`runtime: vm`): `linux/storage/configure-nfs-mount`, `linux/logging/persistent-journald-storage`, `linux/scheduling/fix-cron-and-at-jobs`, and `linux/users/manage-local-users-and-sudoers`.
 - CKS CIS Kubernetes Benchmark (`cis-1.10`) remediation scenario `k8s/security/cis-kubebench-remediation` using digest-pinned multi-arch `aquasec/kube-bench:v0.10.4`.
-- Three beginner `type: guided` onboarding walkthroughs (`k8s/workloads/guided-pod-debug`, `k8s/rbac/guided-rbac-audit`, `linux/network/guided-port-triage`), bringing the catalog to 167 scenarios across 29 topics (`66` `fix`, `89` `task`, `5` `ctf`, `7` `guided`).
+- Three beginner `type: guided` onboarding walkthroughs (`k8s/workloads/guided-pod-debug`, `k8s/rbac/guided-rbac-audit`, `linux/network/guided-port-triage`), bringing the catalog to 168 scenarios across 30 topics.
+- Expanded `quizzes/kcna.yaml` and `quizzes/kcsa.yaml` from 180 to 200 questions each (400 total quiz questions).
 
 ### Security
 
 - Confined file operations in `hack/tools/` (`factoryguard`, `renderformula`, `scaffold`) with `os.OpenRoot` to eliminate Snyk Code `CWE-23` path-traversal warnings, and added `.snyk` excluding intentional lab manifests under `scenarios/**`.
-- Hardened scenario graders against red-team escapes in `linux/users/manage-local-users-and-sudoers`, `k8s/probes/broken-liveness-loop`, `k8s/security/build-hardened-pod`, and `linux/files/fix-broken-symlinks`.
+- Hardened scenario graders against red-team escapes in `linux/users/manage-local-users-and-sudoers`, `k8s/probes/broken-liveness-loop`, `k8s/security/build-hardened-pod`, `linux/files/fix-broken-symlinks`, and the six PR #122 `negative:` regression scenarios.
+- Expanded `hack/tools/factoryguard`, factory prompts, and `docs/factory.md` to protect `.github/scorecard-baseline.json`, `docs/openssf-evidence.md`, `SECURITY.md`, and `GOVERNANCE.md` across all agent roles.
 
 ### Changed
 
-- Expanded `hack/tools/factoryguard` (`isAlwaysForbidden`), factory prompts, and `docs/factory.md` to protect `.github/scorecard-baseline.json`, `docs/openssf-evidence.md`, `SECURITY.md`, and `GOVERNANCE.md` across all agent roles, and added `security` and `scorecard-regression` labels to `hack/tools/factorylabels`.
-- Migrated six pilot scenarios (`linux/config/invisible-character`, `linux/dns/name-not-found`, `linux/permissions/too-open-to-start`, `k8s/resources/over-quota`, `k8s/networking/no-endpoints`, `k8s/storage/unbound-claim`) from `check.sh` to declarative Go-evaluated `checks.yaml`.
-
-- Ported CI matrix planner (`.github/scripts/plan.sh`), agent factory file-boundary guard (`.github/scripts/factory-guard.sh` and `hack/offline-checks/test-factory-guard.sh`), factory label sync (`.github/scripts/factory-labels.sh`), Homebrew formula renderer (`hack/render-homebrew-formula.sh`), and Linux/Kubernetes scenario scaffolders (`.claude/skills/*/scripts/scaffold.sh`) from Bash to unit-tested Go tools under `hack/tools/` (`ciplan`, `factoryguard`, `factorylabels`, `renderformula`, `scaffold`).
-- Documented the Go-first language policy in `AGENTS.md` and `CLAUDE.md` (Go primary for CLI, runtimes, CI, tooling, and tests; Bash reserved for guest-side `setup.sh`, `solution.sh`, and OS/CLI checks).
+- Migrated the repository, Go module (`github.com/runbook-cloud/sevzero`), GHCR OCI package (`ghcr.io/runbook-cloud/sevzero`), Homebrew tap (`runbook-cloud/homebrew-tap`), and Scorecard references to the `runbook-cloud` organization, and enabled GitHub Merge Queue (`merge_group` in `.github/workflows/ci.yml` and `hack/tools/ciplan`).
+- Migrated 24 scenarios from `check.sh` to declarative Go-evaluated `checks.yaml`.
+- Ported CI matrix planner, factory file-boundary guard, factory label sync, Homebrew formula renderer, and scenario scaffolders from Bash to unit-tested Go tools under `hack/tools/` (`ciplan`, `factoryguard`, `factorylabels`, `renderformula`, `scaffold`) and documented the Go-first policy in `AGENTS.md` and `CLAUDE.md`.
+- Reduced CI duration via surgical `internal/scenario/affected` inert rules (enforced by a `go list` import test), `offline-checks` `jp` binary caching, shared `bin/sev` artifacts across `validate` shards, single-container `hadolint`, and grouped `codeql-action` updates in `.github/dependabot.yml`.
 
 ## [1.0.0] - 2026-12-12
 
@@ -120,7 +124,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offline `check.sh` test harness (`hack/offline-checks/run.sh`) and affected-only CI validation (`sev validate --since`).
 - Release workflow with cross-platform archives (`darwin`/`linux`, `amd64`/`arm64`), SHA-256 checksums, and SLSA build provenance attestation.
 
-[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/runbook-cloud/sevzero/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/runbook-cloud/sevzero/compare/v0.4.1...v1.0.0
 [0.4.1]: https://github.com/runbook-cloud/sevzero/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/runbook-cloud/sevzero/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/runbook-cloud/sevzero/compare/v0.2.1...v0.3.0
