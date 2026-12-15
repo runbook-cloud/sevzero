@@ -185,6 +185,76 @@ func TestBuildShards(t *testing.T) {
 	}
 }
 
+func TestBuildShardsWeightedLPTAndLinuxSplit(t *testing.T) {
+	t.Parallel()
+
+	weights := map[string]int{
+		"k8s/net/cilium-a": 4,
+		"k8s/net/cilium-b": 4,
+		"k8s/app/fast-1":   1,
+		"k8s/app/fast-2":   1,
+		"k8s/app/fast-3":   1,
+		"k8s/app/fast-4":   1,
+	}
+	ids := []string{
+		"k8s/net/cilium-a", "k8s/net/cilium-b",
+		"k8s/app/fast-1", "k8s/app/fast-2", "k8s/app/fast-3", "k8s/app/fast-4",
+	}
+	shards := buildShardsWithWeights(ids, 3, func(id string) int { return weights[id] })
+	if len(shards) != 2 {
+		t.Fatalf("got %d shards, want 2: %+v", len(shards), shards)
+	}
+	// Heavy cilium scenarios must land on separate shards.
+	if strings.Contains(shards[0].IDs, "cilium-a") && strings.Contains(shards[0].IDs, "cilium-b") {
+		t.Errorf("both heavy scenarios landed on shard 0: %+v", shards)
+	}
+
+	// 16 linux scenarios split across 2 runners at defaultLinuxPer=15.
+	linuxIDs := make([]string, 16)
+	for i := range linuxIDs {
+		linuxIDs[i] = "linux/disk/s" + string(rune('a'+i))
+	}
+	linuxShards := buildShardsWithWeights(linuxIDs, 8, nil)
+	if len(linuxShards) != 2 || linuxShards[0].Shard != "linux 1/2" || linuxShards[1].Shard != "linux 2/2" {
+		t.Errorf("unexpected linux shards: %+v", linuxShards)
+	}
+}
+
+func TestScenarioWeight(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write := func(rel, content string) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("k8s/net/cil/setup.sh", `. "$SEV_SCENARIO_DIR/../../_addons/cilium/install.sh"`)
+	write("k8s/gw/a/setup.sh", `. "$SEV_SCENARIO_DIR/../../_addons/gateway-api/install.sh"`)
+	write("k8s/workloads/multi/cluster.yaml", "nodes:\n  - role: control-plane\n  - role: worker\n")
+
+	if got := scenarioWeight(dir, "k8s/net/cil"); got != 4 {
+		t.Errorf("cilium weight = %d, want 4", got)
+	}
+	if got := scenarioWeight(dir, "k8s/gw/a"); got != 2 {
+		t.Errorf("gateway-api weight = %d, want 2", got)
+	}
+	if got := scenarioWeight(dir, "k8s/workloads/multi"); got != 3 {
+		t.Errorf("multi-node weight = %d, want 3", got)
+	}
+	if got := scenarioWeight(dir, "k8s/control-plane/etcd"); got != 3 {
+		t.Errorf("control-plane weight = %d, want 3", got)
+	}
+	if got := scenarioWeight(dir, "linux/disk/full"); got != 1 {
+		t.Errorf("linux weight = %d, want 1", got)
+	}
+}
+
 func TestRunEndToEnd(t *testing.T) {
 	t.Parallel()
 

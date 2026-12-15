@@ -26,7 +26,7 @@ import (
 const (
 	defaultSevBin    = "bin/sev"
 	defaultPerRunner = 8
-	defaultLinuxPer  = 60
+	defaultLinuxPer  = 15
 )
 
 type runner interface {
@@ -121,7 +121,56 @@ func resolveBase(cfg config, r runner) (base, why string) {
 	}
 }
 
+func scenarioWeight(scenariosDir, id string) int {
+	track, rest, _ := strings.Cut(id, "/")
+	if track != "k8s" {
+		return 1
+	}
+	topic, _, _ := strings.Cut(rest, "/")
+	weight := 1
+	if topic == "control-plane" {
+		weight = 3
+	}
+
+	root, err := os.OpenRoot(scenariosDir)
+	if err != nil {
+		return weight
+	}
+	defer root.Close()
+
+	if data, err := root.ReadFile(id + "/setup.sh"); err == nil {
+		text := string(data)
+		switch {
+		case strings.Contains(text, "_addons/cilium") || strings.Contains(text, "_addons/chaos-mesh"):
+			if weight < 4 {
+				weight = 4
+			}
+		case strings.Contains(text, "_addons/gateway-api") || strings.Contains(text, "_addons/metrics-server"):
+			if weight < 2 {
+				weight = 2
+			}
+		}
+	}
+
+	if data, err := root.ReadFile(id + "/cluster.yaml"); err == nil {
+		if strings.Count(string(data), "role:") >= 2 && weight < 3 {
+			weight = 3
+		}
+	}
+
+	return weight
+}
+
 func buildShards(ids []string, perK8s int) []shard {
+	return buildShardsWithWeights(ids, perK8s, func(id string) int {
+		return scenarioWeight("scenarios", id)
+	})
+}
+
+// buildShardsWithWeights deals scenarios across runners using Longest-Processing-Time-first
+// (LPT) bin-packing per track so heavy scenarios (Cilium, Chaos Mesh, multi-node) are
+// spread evenly instead of clumping on a single tail shard.
+func buildShardsWithWeights(ids []string, perK8s int, weightFn func(string) int) []shard {
 	byTrack := make(map[string][]string)
 	for _, id := range ids {
 		id = strings.TrimSpace(id)
@@ -139,18 +188,49 @@ func buildShards(ids []string, perK8s int) []shard {
 			per = perK8s
 		}
 		parts := (len(trackIDs) + per - 1) / per
-		for p := 1; p <= parts; p++ {
-			var assigned []string
-			for i := p - 1; i < len(trackIDs); i += parts {
-				assigned = append(assigned, trackIDs[i])
+
+		type weightedID struct {
+			id     string
+			weight int
+		}
+		items := make([]weightedID, len(trackIDs))
+		for i, id := range trackIDs {
+			w := 1
+			if weightFn != nil {
+				if v := weightFn(id); v > 0 {
+					w = v
+				}
 			}
+			items[i] = weightedID{id: id, weight: w}
+		}
+		sort.Slice(items, func(i, j int) bool {
+			if items[i].weight != items[j].weight {
+				return items[i].weight > items[j].weight
+			}
+			return items[i].id < items[j].id
+		})
+
+		buckets := make([][]string, parts)
+		loads := make([]int, parts)
+		for _, item := range items {
+			best := 0
+			for p := 1; p < parts; p++ {
+				if loads[p] < loads[best] {
+					best = p
+				}
+			}
+			buckets[best] = append(buckets[best], item.id)
+			loads[best] += item.weight
+		}
+
+		for p := 0; p < parts; p++ {
 			name := track
 			if parts > 1 {
-				name = fmt.Sprintf("%s %d/%d", track, p, parts)
+				name = fmt.Sprintf("%s %d/%d", track, p+1, parts)
 			}
 			shards = append(shards, shard{
 				Shard: name,
-				IDs:   strings.Join(assigned, " "),
+				IDs:   strings.Join(buckets[p], " "),
 			})
 		}
 	}
