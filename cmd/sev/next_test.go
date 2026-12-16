@@ -114,3 +114,35 @@ func TestNextMultipleChoiceAndErrors(t *testing.T) {
 		t.Errorf("invalid level = %v", err)
 	}
 }
+
+func TestNextZeroArgsAutoPicksWeakestHandsOnExam(t *testing.T) {
+	scenariosDir := t.TempDir()
+	quizzesDir := t.TempDir()
+	home := t.TempDir()
+	writeTestScenario(t, scenariosDir, "linux/process/runaway-logger", "15m", []string{"lfcs/operations-deployment"}, false)
+
+	var out bytes.Buffer
+	a := &app{
+		opts: &options{scenariosDir: scenariosDir, quizzesDir: quizzesDir, home: home},
+		out:  &out,
+		err:  &out,
+	}
+
+	cmd := newNextCmd(a)
+	cmd.SetArgs([]string{})
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("sev next (0 args): %v\n%s", err, out.String())
+	}
+	got := out.String()
+	if !strings.Contains(got, "Next for LFCS: linux/process/runaway-logger") {
+		t.Errorf("unexpected zero-arg output:\n%s", got)
+	}
+
+	// Zero args with impossible filter returns clean error.
+	out.Reset()
+	cmdNone := newNextCmd(a)
+	cmdNone.SetArgs([]string{"--level", "advanced"})
+	if err := cmdNone.Execute(); err == nil || !strings.Contains(err.Error(), "no matching practice material") {
+		t.Errorf("zero-arg unmatched filter = %v", err)
+	}
+}

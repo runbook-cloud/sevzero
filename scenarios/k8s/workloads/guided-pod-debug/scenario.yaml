@@ -25,6 +25,8 @@ steps:
       `WORKER_PORT` value causing the container to exit, and record it in a
       ConfigMap named `debug-notes`
       (`kubectl -n ledger create configmap debug-notes --from-literal=bad_port=<value>`).
+      Create `debug-notes` before editing the Deployment so the crashing pod's
+      logs remain available.
   - title: Fix WORKER_PORT in the phoenix-worker Deployment
     prompt: |
       Update the existing `phoenix-worker` Deployment in namespace `ledger` in

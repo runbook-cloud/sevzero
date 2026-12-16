@@ -1,14 +1,14 @@
 {
   "repo": "github.com/runbook-cloud/sevzero",
   "api_url": "https://api.scorecard.dev/projects/github.com/runbook-cloud/sevzero",
-  "note": "Seeded offline from verified main branch scores; refresh min_score and checks from api_url when updating baseline.",
-  "min_score": 7.5,
+  "note": "Refreshed from verified 2026-12-15 Scorecard API result on runbook-cloud/sevzero (9.0/10, 15 checks at 10/10, CII-Best-Practices Silver 7/10).",
+  "min_score": 9.0,
   "checks": {
     "Binary-Artifacts": 10,
     "Branch-Protection": 10,
-    "CII-Best-Practices": 5,
+    "CII-Best-Practices": 7,
     "CI-Tests": 10,
-    "Code-Review": 4,
+    "Code-Review": 10,
     "Dangerous-Workflow": 10,
     "Dependency-Update-Tool": 10,
     "Fuzzing": 10,
@@ -18,7 +18,7 @@
     "Pinned-Dependencies": 10,
     "SAST": 10,
     "Security-Policy": 10,
-    "Signed-Releases": 8,
+    "Signed-Releases": 10,
     "Token-Permissions": 10,
     "Vulnerabilities": 10
   }
