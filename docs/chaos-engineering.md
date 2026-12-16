@@ -117,7 +117,7 @@ Never trust trainee-writable state alone: pair readable `/proc/<pid>/environ` no
 
 ## Operational notes
 
-- **CI sharding and affected runs:** `sev validate` runs serially per runner (four linux chaos scenarios add <3m; chaoskube ~3m; each Chaos Mesh scenario ~3m due to cold-pulling the 196 MB daemon image and 45s stability windows). CI splits tracks across runners, sharding k8s at eight scenarios per runner (`linux`, `k8s 1/N`, ...), and runs `sev validate --since` (`internal/scenario/affected`) on PRs—validating everything only when Go code, `go.mod`, or `.github/workflows/ci.yml` change, or on manual dispatch.
+- **CI sharding and affected runs:** `sev validate` runs serially per runner (four linux chaos scenarios add <3m; chaoskube ~3m; each Chaos Mesh scenario ~3m due to cold-pulling the 196 MB daemon image and 45s stability windows). CI splits tracks across runners, packing scenarios onto runners by weight with a deterministic longest-processing-time-first split (Cilium and Chaos Mesh count 4, control-plane and multi-node 3, Gateway API and metrics-server 2, the rest 1; the shard count is one per 8 k8s or 15 Linux scenarios; `linux 1/N`, `k8s 1/N`, ...), and runs `sev validate --since` (`internal/scenario/affected`) on PRs—validating everything only when Go code, `go.mod`, or `.github/workflows/ci.yml` change, or on manual dispatch.
 - **Timeout output follow-up:** `kind.go`'s `Exec` currently discards buffered output on timeout; returning it alongside the timeout error is a separate follow-up.
 
 ## Phase 2
