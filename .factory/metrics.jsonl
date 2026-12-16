@@ -74,3 +74,9 @@
 {"ts":"2026-12-13T05:38:28Z","event":"merge","pr":138}
 {"ts":"2026-12-13T06:24:29Z","event":"merge","pr":140}
 {"ts":"2026-12-13T07:00:00Z","event":"retro","prs_considered":[138,140],"lessons":2,"reviews":6,"escapes":6,"merges":11,"reverts":0}
+{"ts":"2026-12-13T14:52:41Z","event":"merge","pr":145}
+{"ts":"2026-12-13T14:57:34Z","event":"merge","pr":147}
+{"ts":"2026-12-15T09:42:00Z","event":"review","pr":158,"scenarios":["k8s/workloads/guided-pod-debug"],"shortcuts_tried":3,"novel_shortcuts":2,"escapes":0,"rule_violations":0,"outcome":"clean","per_scenario":[{"scenario":"k8s/workloads/guided-pod-debug","grader_type":"check.sh","shortcuts_tried":3,"escapes":0}]}
+{"ts":"2026-12-15T09:54:48Z","event":"review","pr":158,"scenarios":["k8s/workloads/guided-pod-debug"],"shortcuts_tried":4,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean","per_scenario":[{"scenario":"k8s/workloads/guided-pod-debug","grader_type":"check.sh","shortcuts_tried":4,"escapes":0}]}
+{"ts":"2026-12-16T13:44:19Z","event":"merge","pr":159}
+{"ts":"2026-12-16T14:00:00Z","event":"retro","prs_considered":[145,147,158,159],"lessons":0,"reviews":2,"escapes":0,"merges":3,"reverts":0}
