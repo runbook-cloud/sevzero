@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-168 scenarios across 30 topics:
+169 scenarios across 30 topics:
 
-- **66 `fix`** — diagnose and repair a broken environment.
+- **67 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 168 scenarios
+## All 169 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
@@ -70,6 +70,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/clusterset-discovery` | task | intermediate | 12m | kind | Cross-cluster service discovery with MCS | |
 | `k8s/networking/clusterwide-policy-tier` | task | intermediate | 15m | kind | Cluster-wide policy above tenants | |
 | `k8s/networking/default-deny-dns` | fix | intermediate | 20m | kind | Locked down and lost | |
+| `k8s/networking/dns-retry-storm` | fix | advanced | 30m | kind | CoreDNS OOMKills under DNS retry amplification | [incident (2019-01-07)](https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md) |
 | `k8s/networking/egress-by-domain` | task | intermediate | 15m | kind | Egress by domain name | |
 | `k8s/networking/egress-gateway` | task | intermediate | 15m | kind | One exit for the reporter | [simulated](fidelity.md) |
 | `k8s/networking/expose-with-ip-pool` | task | intermediate | 15m | kind | Expose the API with an IP pool | [approximated](fidelity.md) |
