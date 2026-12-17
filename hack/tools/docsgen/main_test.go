@@ -31,6 +31,12 @@ topic: config
 level: beginner
 time_limit: 15m
 type: fix
+fidelity: approximated
+fidelity_note: "Runs on a single shared Docker bridge rather than separate physical hosts."
+incident:
+  source_url: https://example.com/postmortems/2019-01-07-dns
+  date: "2019-01-07"
+  summary: "CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries."
 exams:
   - cka/workloads-and-scheduling
   - ckad/application-environment-configuration-and-security
@@ -169,8 +175,11 @@ func TestGenerateAndCheckAndDriftDetection(t *testing.T) {
 	if !strings.Contains(scen, "## All 4 scenarios") {
 		t.Fatalf("docs/scenarios.md heading wrong:\n%s", scen)
 	}
-	if !strings.Contains(scen, `| `+"`linux/users/manage-local-users`"+` | task | intermediate | 15m | vm | Manage local users \| sudoers |`) {
+	if !strings.Contains(scen, `| `+"`linux/users/manage-local-users`"+` | task | intermediate | 15m | vm | Manage local users \| sudoers | |`) {
 		t.Fatalf("docs/scenarios.md table row wrong:\n%s", scen)
+	}
+	if !strings.Contains(scen, `| `+"`k8s/config/missing-key`"+` | fix | beginner | 15m | kind | Missing ConfigMap key | [approximated](fidelity.md), [incident (2019-01-07)](https://example.com/postmortems/2019-01-07-dns) |`) {
+		t.Fatalf("docs/scenarios.md fidelity/incident notes wrong:\n%s", scen)
 	}
 
 	examBytes, err := os.ReadFile(filepath.Join(dir, "docs/exam-coverage.md"))

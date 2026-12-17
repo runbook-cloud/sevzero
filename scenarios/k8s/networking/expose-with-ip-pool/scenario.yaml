@@ -39,3 +39,5 @@ hints:
 exams:
   - ckne/advanced-traffic-management
   - cka/servicing-and-networking
+fidelity: approximated
+fidelity_note: "L2 announcements and ARP run over a single Docker bridge rather than physical switches and separate L2 broadcast domains."

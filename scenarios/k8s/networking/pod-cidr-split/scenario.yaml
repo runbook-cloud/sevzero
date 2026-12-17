@@ -36,3 +36,5 @@ hints:
 exams:
   - ckne/core-infrastructure-and-cni
   - cka/servicing-and-networking
+fidelity: approximated
+fidelity_note: "Inter-node pod traffic traverses veth pairs on one shared kernel bridge rather than separate physical L3 hosts."

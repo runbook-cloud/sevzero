@@ -446,3 +446,107 @@ func TestLoadVMRuntime(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadFidelityAndIncident(t *testing.T) {
+	root := t.TempDir()
+
+	t.Run("omitted fidelity defaults to native", func(t *testing.T) {
+		dir := writeScenario(t, filepath.Join(root, "default-native"), "linux/process/runaway-logger", goodYAML)
+		spec, err := Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if spec.EffectiveFidelity() != FidelityNative {
+			t.Errorf("EffectiveFidelity() = %q, want %q", spec.EffectiveFidelity(), FidelityNative)
+		}
+		if spec.FidelityNote != "" || spec.Incident != nil {
+			t.Errorf("unexpected fidelity_note=%q incident=%+v", spec.FidelityNote, spec.Incident)
+		}
+	})
+
+	t.Run("valid approximated with note and incident", func(t *testing.T) {
+		y := goodK8sYAML + `fidelity: approximated
+fidelity_note: "Nodes share one host kernel over a single Docker bridge rather than separate physical hosts."
+incident:
+  source_url: https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md
+  date: "2019-01-07"
+  summary: "CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries."
+`
+		dir := writeScenario(t, filepath.Join(root, "valid-approx"), "k8s/rbac/forbidden-settings", y)
+		spec, err := Load(dir)
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		if spec.EffectiveFidelity() != FidelityApproximated {
+			t.Errorf("EffectiveFidelity() = %q, want %q", spec.EffectiveFidelity(), FidelityApproximated)
+		}
+		if spec.Incident == nil || spec.Incident.Date != "2019-01-07" {
+			t.Errorf("Incident = %+v", spec.Incident)
+		}
+	})
+
+	t.Run("valid simulated and explicit native", func(t *testing.T) {
+		ySim := goodK8sYAML + "fidelity: simulated\nfidelity_note: \"Cloud metadata endpoint is mocked by an in-cluster pod via host DNAT rules.\"\n"
+		dirSim := writeScenario(t, filepath.Join(root, "valid-sim"), "k8s/rbac/forbidden-settings", ySim)
+		specSim, err := Load(dirSim)
+		if err != nil {
+			t.Fatalf("Load simulated: %v", err)
+		}
+		if specSim.EffectiveFidelity() != FidelitySimulated {
+			t.Errorf("EffectiveFidelity() = %q, want %q", specSim.EffectiveFidelity(), FidelitySimulated)
+		}
+
+		yNat := goodYAML + "fidelity: native\n"
+		dirNat := writeScenario(t, filepath.Join(root, "valid-nat"), "linux/process/runaway-logger", yNat)
+		specNat, err := Load(dirNat)
+		if err != nil {
+			t.Fatalf("Load native: %v", err)
+		}
+		if specNat.EffectiveFidelity() != FidelityNative {
+			t.Errorf("EffectiveFidelity() = %q, want %q", specNat.EffectiveFidelity(), FidelityNative)
+		}
+	})
+
+	rejectCases := []struct {
+		name  string
+		extra string
+		want  string
+	}{
+		{"invalid fidelity enum", "fidelity: real\n", "fidelity must be one of"},
+		{"approximated without note", "fidelity: approximated\n", "fidelity_note is required"},
+		{"simulated without note", "fidelity: simulated\n", "fidelity_note is required"},
+		{"fidelity_note too short", "fidelity: approximated\nfidelity_note: \"Too short note.\"\n", "fidelity_note must be 20-300"},
+		{"fidelity_note too long", "fidelity: approximated\nfidelity_note: \"" + strings.Repeat("a", 301) + "\"\n", "fidelity_note must be 20-300"},
+		{"fidelity_note whitespace only", "fidelity: approximated\nfidelity_note: \"" + strings.Repeat(" ", 25) + "\"\n", "fidelity_note must be 20-300"},
+		{"fidelity_note with escape control char", "fidelity: approximated\nfidelity_note: \"Nodes share \\x1b[31mred\\x1b[0m kernel over bridge.\"\n", "control characters"},
+		{"fidelity_note with newline", "fidelity: approximated\nfidelity_note: \"Line one of fidelity note.\\nLine two.\"\n", "control characters"},
+		{"incident empty source_url", "incident:\n  source_url: \"\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "incident.source_url"},
+		{"incident http source_url", "incident:\n  source_url: http://example.com/postmortem\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "https://"},
+		{"incident javascript source_url", "incident:\n  source_url: javascript:alert(1)\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "https://"},
+		{"incident file source_url", "incident:\n  source_url: file:///etc/passwd\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "https://"},
+		{"incident source_url missing host", "incident:\n  source_url: \"https:///only-path\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "with a host"},
+		{"incident source_url with credentials", "incident:\n  source_url: \"https://user:pass@example.com/p\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "credentials"},
+		{"incident source_url with space", "incident:\n  source_url: \"https://example.com/my postmortem\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "whitespace"},
+		{"incident source_url with control char", "incident:\n  source_url: \"https://example.com/p\\x1b[0m\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "control characters"},
+		{"incident source_url too long", "incident:\n  source_url: \"https://example.com/" + strings.Repeat("a", 500) + "\"\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "at most 500"},
+		{"incident bad date format", "incident:\n  source_url: https://example.com/p\n  date: \"2019/01/07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "YYYY-MM-DD"},
+		{"incident invalid calendar date", "incident:\n  source_url: https://example.com/p\n  date: \"2024-02-30\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n", "valid calendar date"},
+		{"incident summary too short", "incident:\n  source_url: https://example.com/p\n  date: \"2019-01-07\"\n  summary: \"Too short.\"\n", "incident.summary must be 20-240"},
+		{"incident summary too long", "incident:\n  source_url: https://example.com/p\n  date: \"2019-01-07\"\n  summary: \"" + strings.Repeat("b", 241) + "\"\n", "incident.summary must be 20-240"},
+		{"incident summary with control char", "incident:\n  source_url: https://example.com/p\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill\\x1b[31m triggered by retries.\"\n", "control characters"},
+		{"incident unknown field", "incident:\n  source_url: https://example.com/p\n  date: \"2019-01-07\"\n  summary: \"CoreDNS OOMKill triggered by ndots:5 amplification.\"\n  company: Acme\n", "field company not found"},
+	}
+
+	for _, tc := range rejectCases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeScenario(t, filepath.Join(root, strings.ReplaceAll(tc.name, " ", "-")), "linux/process/runaway-logger", goodYAML+tc.extra)
+			_, err := Load(dir)
+			if err == nil {
+				t.Fatalf("Load accepted %s", tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error %q does not mention %q", err, tc.want)
+			}
+		})
+	}
+}

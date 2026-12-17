@@ -37,3 +37,5 @@ hints:
 exams:
   - ckne/network-security-and-policy
   - cks/minimize-microservice-vulnerabilities
+fidelity: approximated
+fidelity_note: "Nodes share the host Linux kernel's WireGuard module over a Docker bridge; real NIC MTU overhead and cross-host fragmentation are not reproduced."

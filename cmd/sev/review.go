@@ -81,6 +81,11 @@ show only the last N lines of the transcript.`,
 			}
 			fmt.Fprintf(w, "Hints:    %d\n", pm.HintsUsed)
 			fmt.Fprintf(w, "Commands: %s\n", history.FormatCommandSummary(pm.CommandCount, pm.TopCommands))
+			if pm.Outcome == history.OutcomePassed {
+				if spec, err := a.findScenario(sess.ScenarioID); err == nil && spec.Incident != nil {
+					fmt.Fprint(w, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
+				}
+			}
 			fmt.Fprintln(w, "---")
 			fmt.Fprint(w, transcript)
 			if !strings.HasSuffix(transcript, "\n") {
