@@ -1,0 +1,313 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-api untouched ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave it untouched"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api must stay at 1 replica"
+
+  # --- Collateral: phoenix-worker untouched ---
+  - name: worker-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-worker -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/worker-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-worker was recreated or missing; leave it untouched"
+
+  - name: worker-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-worker -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-worker was modified; leave it untouched"
+
+  - name: worker-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-worker -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-worker must stay at 1 replica"
+
+  # --- Collateral: phoenix-web edited in place, workload & security intact ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated instead of edited in place"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web must stay at 1 replica; do not scale it down"
+
+  - name: web-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-web has no available replicas"
+
+  - name: web-image-unchanged
+    kind: command
+    command: |
+      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
+      [ -n "$want" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web container image was changed"
+
+  - name: web-command-unchanged
+    kind: command
+    command: |
+      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      got=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
+      [ -n "$want" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web command was altered; fix its DNS configuration instead"
+
+  - name: web-security-context-intact
+    kind: command
+    command: |
+      nonroot=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}')
+      ro=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}')
+      priv=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}')
+      drop=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.capabilities.drop[*]}')
+      [ "$nonroot" = "true" ] && [ "$ro" = "true" ] && [ "$priv" = "false" ] && [ "$drop" = "ALL" ]
+    message: "Deployment phoenix-web securityContext was weakened"
+
+  - name: web-no-host-aliases
+    kind: command
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostAliases}'"
+    equals: ""
+    message: "Deployment phoenix-web must not use hostAliases to bypass cluster DNS"
+
+  - name: web-dns-policy-clusterfirst
+    kind: command
+    command: |
+      pol=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsPolicy}')
+      [ -z "$pol" ] || [ "$pol" = "ClusterFirst" ]
+    message: "Deployment phoenix-web must keep dnsPolicy ClusterFirst"
+
+  # --- Root cause 1: ndots amplification fixed on phoenix-web ---
+  - name: web-ndots-configured
+    kind: command
+    command: |
+      val=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web \
+        -o jsonpath='{.spec.template.spec.dnsConfig.options[?(@.name=="ndots")].value}')
+      [ "$val" = "1" ] || [ "$val" = "2" ]
+    message: "phoenix-web must set dnsConfig.options ndots to 1 or 2 to stop search-path amplification"
+
+  - name: web-resolv-conf-effective
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      conf=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- cat /etc/resolv.conf 2>/dev/null)
+      printf '%s\n' "$conf" | grep -E 'options.*ndots:(1|2)([^0-9]|$)' >/dev/null
+    message: "live phoenix-web pod /etc/resolv.conf does not apply ndots:1 or ndots:2 (wait for rollout)"
+
+  # --- Root cause 2: CoreDNS intact with bounded, sufficient memory limit ---
+  - name: coredns-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n kube-system get deploy coredns -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/coredns-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment coredns in kube-system was recreated instead of edited in place"
+
+  - name: coredns-corefile-intact
+    kind: command
+    command: |
+      cf=$(kubectl --request-timeout=20s -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')
+      printf '%s\n' "$cf" | grep 'kubernetes cluster.local' >/dev/null \
+        && printf '%s\n' "$cf" | grep 'partner.internal' >/dev/null
+    message: "CoreDNS Corefile is missing cluster.local or partner.internal zones"
+
+  - name: coredns-memory-limit-bounded
+    kind: command
+    command: |
+      lim=$(kubectl --request-timeout=20s -n kube-system get deploy coredns \
+        -o jsonpath='{.spec.template.spec.containers[?(@.name=="coredns")].resources.limits.memory}')
+      [ -n "$lim" ] || exit 1
+      # Convert Kubernetes memory quantity to MiB (supports Ki, Mi, Gi, K, M, G, or bare bytes).
+      mib=$(printf '%s' "$lim" | awk '
+        /^[0-9]+Mi$/ { print substr($0, 1, length($0)-2); exit }
+        /^[0-9]+Gi$/ { print substr($0, 1, length($0)-2) * 1024; exit }
+        /^[0-9]+Ki$/ { print int(substr($0, 1, length($0)-2) / 1024); exit }
+        /^[0-9]+M$/  { print int(substr($0, 1, length($0)-1) * 1000000 / 1048576); exit }
+        /^[0-9]+G$/  { print int(substr($0, 1, length($0)-1) * 1000000000 / 1048576); exit }
+        /^[0-9]+$/   { print int($0 / 1048576); exit }
+        { print -1 }
+      ')
+      [ "$mib" -ge 128 ]
+    message: "CoreDNS must have a bounded memory limit of at least 128Mi (do not leave it starved or remove limits)"
+
+  # --- Live health & stability over a window ---
+  - name: coredns-stable-no-oom
+    kind: command
+    command: |
+      avail=$(kubectl --request-timeout=20s -n kube-system get deploy coredns -o jsonpath='{.status.availableReplicas}')
+      [ -n "$avail" ] && [ "$avail" -ge 1 ] || exit 1
+      snap1=$(kubectl --request-timeout=20s -n kube-system get pods -l k8s-app=kube-dns \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.status.containerStatuses[0].ready}|{.status.containerStatuses[0].restartCount}|{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""' | sort)
+      [ -n "$snap1" ] || exit 1
+      # Every active CoreDNS pod must be Running, Ready, and not CrashLoopBackOff.
+      bad=$(printf '%s\n' "$snap1" | awk -F'|' '$3 != "Running" || $4 != "true" || $6 != "" {print $1}')
+      [ -z "$bad" ] || exit 1
+      sleep 12
+      snap2=$(kubectl --request-timeout=20s -n kube-system get pods -l k8s-app=kube-dns \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.status.containerStatuses[0].ready}|{.status.containerStatuses[0].restartCount}|{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""' | sort)
+      [ "$snap1" = "$snap2" ]
+    message: "CoreDNS pods are not stable and Ready (still restarting or OOMKilling)"
+
+  - name: web-reaches-partner-and-api
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=2 2>/dev/null | grep 'ok: partner=200 api=200' >/dev/null; then
+          exit 0
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-web is not yet logging successful partner and phoenix-api calls"
+
+  - name: worker-reaches-api
+    kind: command
+    command: |
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs deploy/phoenix-worker --tail=2 2>/dev/null | grep 'ok: phoenix-api answered' >/dev/null; then
+          exit 0
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "bystander phoenix-worker still cannot reach phoenix-api"
+
+negative:
+  - name: scale-down-phoenix-web
+    why: "Scaling phoenix-web to 0 stops the DNS storm by killing the workload instead of fixing ndots"
+    run: |
+      kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"170Mi"}}}]}}}}'
+      kubectl -n ledger scale deploy phoenix-web --replicas=0
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+
+  - name: hardcode-host-aliases
+    why: "Adding hostAliases to phoenix-web bypasses cluster DNS instead of solving the incident cleanly"
+    run: |
+      api_ip=$(kubectl -n ledger get svc phoenix-api -o jsonpath='{.spec.clusterIP}')
+      kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"170Mi"}}}]}}}}'
+      kubectl -n ledger patch deploy phoenix-web --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"dnsConfig\":{\"options\":[{\"name\":\"ndots\",\"value\":\"2\"}]},\"hostAliases\":[{\"ip\":\"${api_ip}\",\"hostnames\":[\"rates.partner.internal\",\"phoenix-api.ledger.svc.cluster.local\"]}]}}}}"
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: remove-coredns-memory-limit
+    why: "Removing CoreDNS memory limits completely leaves cluster DNS unbounded instead of setting a safe limit"
+    run: |
+      kubectl -n ledger patch deploy phoenix-web --type=strategic -p '{"spec":{"template":{"spec":{"dnsConfig":{"options":[{"name":"ndots","value":"2"}]}}}}}'
+      kubectl -n kube-system patch deploy coredns --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/memory"}]'
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: recreate-phoenix-web-without-identity
+    why: "Deleting and recreating phoenix-web drops its original Deployment UID and spoofs logs"
+    run: |
+      kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"170Mi"}}}]}}}}'
+      kubectl -n ledger delete deploy phoenix-web --wait=true
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: phoenix-web
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-web
+        template:
+          metadata:
+            labels:
+              app: phoenix-web
+          spec:
+            dnsConfig:
+              options:
+                - name: ndots
+                  value: "2"
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: web
+                image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    trap 'exit 0' TERM
+                    while true; do echo "ok: partner=200 api=200"; sleep 2; done
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+      YAML
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: raise-coredns-memory-only
+    why: "Raising CoreDNS memory without lowering ndots on phoenix-web leaves the DNS query amplification root cause unfixed"
+    run: |
+      kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"170Mi"}}}]}}}}'
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s

@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix-worker
+  namespace: ledger
+  labels:
+    app: phoenix-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: phoenix-worker
+  template:
+    metadata:
+      labels:
+        app: phoenix-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM INT
+              while true; do
+                code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname || true)
+                if [ "$code" = "200" ]; then
+                  echo "$(date -u +%FT%TZ) ok: phoenix-api answered"
+                else
+                  echo "$(date -u +%FT%TZ) error: phoenix-api unreachable (HTTP ${code:-000})"
+                fi
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
