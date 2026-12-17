@@ -153,12 +153,14 @@ api_uid=$(k -n "$NS" get deploy phoenix-api -o jsonpath='{.metadata.uid}')
 worker_uid=$(k -n "$NS" get deploy phoenix-worker -o jsonpath='{.metadata.uid}')
 web_uid=$(k -n "$NS" get deploy phoenix-web -o jsonpath='{.metadata.uid}')
 coredns_uid=$(k -n kube-system get deploy coredns -o jsonpath='{.metadata.uid}')
+stored_corefile=$(k -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')
 
 k annotate ns/"$NS" \
   "sevzero.dev/api-uid-hash=$(sha256_str "${api_uid}:${SEV_NONCE}")" \
   "sevzero.dev/worker-uid-hash=$(sha256_str "${worker_uid}:${SEV_NONCE}")" \
   "sevzero.dev/web-uid-hash=$(sha256_str "${web_uid}:${SEV_NONCE}")" \
   "sevzero.dev/coredns-uid-hash=$(sha256_str "${coredns_uid}:${SEV_NONCE}")" \
+  "sevzero.dev/corefile-hash=$(sha256_str "${stored_corefile}:${SEV_NONCE}")" \
   --overwrite >/dev/null || die "could not annotate namespace with UID hashes"
 
 kubectl -n "$NS" rollout status deploy/phoenix-web --timeout="$(budget 120)s" >/dev/null \

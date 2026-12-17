@@ -30,6 +30,8 @@ exams:
   - cka/troubleshooting
   - ckad/services-and-networking
   - ckne/service-networking-and-dns
+fidelity: simulated
+fidelity_note: "External partner DNS endpoints (*.rates.partner.internal) are simulated by a local CoreDNS template zone backed by phoenix-api rather than external upstream DNS servers."
 incident:
   source_url: https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md
   date: "2019-01-07"

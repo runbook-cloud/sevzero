@@ -95,10 +95,19 @@ checks:
   - name: web-command-unchanged
     kind: command
     command: |
-      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
-      got=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command[2]}')
-      [ -n "$want" ] && [ "$got" = "$want" ]
-    message: "Deployment phoenix-web command was altered; fix its DNS configuration instead"
+      want_names=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_cmd=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_args=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_env=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ]
+    message: "Deployment phoenix-web containers, command, args, or env were altered; fix its DNS configuration instead"
 
   - name: web-security-context-intact
     kind: command
@@ -161,9 +170,14 @@ checks:
     kind: command
     command: |
       cf=$(kubectl --request-timeout=20s -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')
-      printf '%s\n' "$cf" | grep 'kubernetes cluster.local' >/dev/null \
-        && printf '%s\n' "$cf" | grep 'partner.internal' >/dev/null
-    message: "CoreDNS Corefile is missing cluster.local or partner.internal zones"
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/corefile-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${cf}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${cf}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "CoreDNS Corefile was modified; leave the CoreDNS ConfigMap intact"
 
   - name: coredns-memory-limit-bounded
     kind: command
