@@ -7,7 +7,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5+-00ADD8.svg)](go.mod)
 
-Local-first Linux and Kubernetes practice lab. Scenarios run real chaos tools (`stress-ng`, `toxiproxy`, `libfaketime`, `libfiu`, Chaos Mesh, chaoskube) and build tasks in hardened Docker containers or throwaway [kind](https://kind.sigs.k8s.io/) clusters. Each session provides a shell, a timer, and a behavior-based grader, and never touches `~/.kube/config`.
+A local-first flight simulator for Linux and Kubernetes troubleshooting — real chaos injection, behavior-based grading, and timed drills in your own terminal, built for on-call speed, SRE/DevOps interviews, and Kubestronaut/LFCS prep. Scenarios run real chaos tools (`stress-ng`, `toxiproxy`, `libfaketime`, `libfiu`, Chaos Mesh, chaoskube) and build tasks in hardened Docker containers, throwaway [kind](https://kind.sigs.k8s.io/) clusters, or disposable Lima Linux VMs. Each session provides a shell, a timer, and a behavior-based grader, and never touches `~/.kube/config`.
 
 ![sevzero demo](docs/assets/demo.gif)
 
@@ -118,6 +118,13 @@ Scenarios accept a full ID (`k8s/config/missing-key`), `topic/name`, or an unamb
 
 Linux scenario containers run as non-root with all capabilities dropped, `no-new-privileges`, 1 CPU, 512 MiB memory (no swap), 256 PIDs, `--network none`, and no host mounts or Docker socket. Extra privileges (`network`, `root`) must be declared in `scenario.yaml` and confirmed before starting. Reference solutions stream over stdin and are never copied into the environment. See [SECURITY.md](SECURITY.md).
 
+## Non-goals
+
+- **No access to your real clusters or hosts:** `sevzero` never runs chaos, grading checks, or even read-only inspection against user clusters, and never reads or modifies `~/.kube/config`. Every session runs inside a disposable local sandbox.
+- **Not a production chaos platform:** `sevzero` is a local training simulator, not a replacement for running Chaos Mesh, Litmus, or platform resilience tests in staging or production.
+- **No perfect kernel or hardware fidelity in containers or `kind`:** Docker containers and `kind` nodes share one host Linux kernel and a single Docker bridge, so low-level kernel, NIC, and L2 behaviors are approximated. See [docs/fidelity.md](docs/fidelity.md) for exact boundaries.
+- **Not an official exam simulator or score predictor:** readiness and mock scores measure practice on this repository's material only and do not predict certification exam results.
+
 ## Verification
 
 Every pull request and push to `main` is verified in [GitHub Actions](https://github.com/runbook-cloud/sevzero/actions/workflows/ci.yml):
@@ -133,17 +140,19 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 - [docs/scenarios.md](docs/scenarios.md) — full scenario catalog and shared Kubernetes add-ons
 - [docs/exam-coverage.md](docs/exam-coverage.md) — Kubestronaut and LFCS curriculum mapping and runtime boundaries
 - [docs/chaos-engineering.md](docs/chaos-engineering.md) — chaos injector architecture and sandbox compatibility
+- [docs/fidelity.md](docs/fidelity.md) — runtime fidelity boundaries for Docker, kind, and Linux VMs
 - [spec/scenario-format.md](spec/scenario-format.md) — scenario directory contract, types, and scripts
 - [CONTRIBUTING.md](CONTRIBUTING.md) — originality rule, coding standards, testing policy, and scenario skills
 - [GOVERNANCE.md](GOVERNANCE.md) & [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — project governance, roles, and community standards
 
 ## Roadmap
 
-Focused on sharpening Linux and Kubernetes skills with Chaos Engineering for exams, interviews, and day-to-day operations:
+Focused on practical Linux and Kubernetes troubleshooting for exams, interviews, and day-to-day on-call work:
 
-- **Faster drills & feedback:** pre-warmed shared `kind` clusters for timed `sev mock` sittings, post-check chaos debriefs, richer `sev review` post-mortems, and continued declarative Go `checks.yaml` migrations.
-- **Deeper real-world chaos & Linux VMs:** kernel-level `tc`/`netem` faults, Kubernetes `IOChaos`, cascading multi-root-cause incident drills, and remaining LFCS VM topics (`SELinux`, `autofs`, `libvirt`).
-- **Depth & production realism:** deeper KCNA/KCSA banks (300+ each), external scenario packs (`sev init --pack`), multi-node Lima VM clusters for HA control-plane and etcd quorum drills, and OpenSSF Best Practices Gold.
+- **Real-world incident drills:** flagship `fix` scenarios modeled on public Kubernetes and Cilium postmortems, deeper Cilium troubleshooting beyond configuration tasks, and clear per-scenario fidelity notes explaining what local containers and `kind` clusters approximate.
+- **Better feedback and runbooks:** exporting solved `sev review` sessions as local Markdown runbooks with read-only verification checklists, faster shared `kind` clusters for timed `sev mock` sittings, and continued migration to declarative `checks.yaml` graders.
+- **Linux VM depth and CI:** automated CI validation for Linux VM scenarios, remaining LFCS host-level topics (`SELinux`, `autofs`, `libvirt`), and—once single-node VM CI is stable—an opt-in multi-node Lima VM tier for HA control-plane, etcd quorum, and multi-host networking drills.
+- **Exam banks and packs:** larger KCNA and KCSA question banks (300+ each), external scenario packs (`sev init --pack`), and OpenSSF Best Practices Gold.
 
 ## Feedback
 
