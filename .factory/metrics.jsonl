@@ -80,3 +80,6 @@
 {"ts":"2026-12-15T09:54:48Z","event":"review","pr":158,"scenarios":["k8s/workloads/guided-pod-debug"],"shortcuts_tried":4,"novel_shortcuts":3,"escapes":0,"rule_violations":0,"outcome":"clean","per_scenario":[{"scenario":"k8s/workloads/guided-pod-debug","grader_type":"check.sh","shortcuts_tried":4,"escapes":0}]}
 {"ts":"2026-12-16T13:44:19Z","event":"merge","pr":159}
 {"ts":"2026-12-16T14:00:00Z","event":"retro","prs_considered":[145,147,158,159],"lessons":0,"reviews":2,"escapes":0,"merges":3,"reverts":0}
+{"ts":"2026-12-16T13:14:35Z","event":"merge","pr":158}
+{"ts":"2026-12-17T11:06:22Z","event":"merge","pr":160}
+{"ts":"2026-12-17T12:00:00Z","event":"retro","prs_considered":[158,160],"lessons":0,"reviews":0,"escapes":0,"merges":2,"reverts":0}
