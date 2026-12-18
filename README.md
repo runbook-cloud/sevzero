@@ -11,9 +11,9 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- <!-- gen:scenario-counts -->**171 scenarios** across 30 topics (`69` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
-- <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
-- **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
+- **Catalog:** <!-- gen:scenario-counts -->**171 scenarios** across 30 topics (`69` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- **Quizzes:** <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
+- **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
 `sevzero` is an independent project and is not affiliated with or endorsed by the CNCF or the Linux Foundation; Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are trademarks of the Linux Foundation.
 
@@ -80,21 +80,21 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 
 | Command | Description |
 |---|---|
-| `sev list [--json] [--exam <exam>]` | List scenarios and active sessions. |
-| `sev start <scenario> [--no-shell] [--yes]` | Build or break the environment and open a shell. |
-| `sev shell [--node <node>]` | Re-attach to the session, or attach to a kind node container (`worker`, `control-plane3`, ...). |
-| `sev check [--flag sev{...}]` | Grade a fix, build task, or CTF flag. |
-| `sev hint [--all]` | Reveal the next hint (recorded in run history). |
-| `sev stop [--all]` | Tear down the container or kind cluster. |
+| `sev list` | List scenarios and active sessions (`--json`, `--exam <exam>`). |
+| `sev start <scenario>` | Build or break the environment and open a shell (`--no-shell`, `--yes`). |
+| `sev shell` | Re-attach to the session, or attach to a kind node with `--node <node>` (`worker`, `control-plane3`). |
+| `sev check` | Grade a fix, build task, or CTF flag (`--flag sev{...}`). |
+| `sev hint` | Reveal the next hint (recorded in run history; `--all` shows all hints). |
+| `sev stop` | Tear down the container, kind cluster, or VM (`--all` stops every session). |
 | `sev exam [<exam>]` | Show all Kubestronaut and LFCS exams or one exam's domain scorecard. |
-| `sev next [<exam>] [--start] [--short] [--level <lvl>] [--json]` | Recommend (and optionally start) the highest-impact next scenario or quiz domain based on your progress. With no exam, it picks the hands-on exam (`cka`, `ckad`, `cks`, `ckne`, `lfcs`) with the lowest readiness. |
-| `sev quiz <exam> [--count N] [--all] [--domain <slug>]` | Practise multiple-choice questions with explanations and doc links. |
-| `sev mock [<exam>\|interview] [--minutes N] [--questions N] [--short] [--warm] [--end]` | Start or inspect a timed exam sitting or mixed Linux + Kubernetes interview drill (`interview` defaults to 60 minutes). |
-| `sev mock next [--stop-previous] [--no-shell]` | Stop a passed mock session and start the next unpassed scenario. |
-| `sev history [--exam <exam>] [--failed] [--limit N] [--json]` | Show recent runs, pass rate, average solve time, and weakest exam domains. |
-| `sev review [<session-id\|scenario>] [--tail N] [--raw] [--export-runbook [--out <path>] [--force]]` | Review a session's post-mortem summary and recorded shell transcript, or export a local Markdown runbook from a passed session. |
-| `sev init [--dir <path>] [--ref <tag\|branch>]` | Clone or update scenarios and quizzes into `~/.sevzero/repo`. |
-| `sev validate <scenario> \| --all \| --since <rev> [--list]` | Verify start -> fail -> solution -> pass -> stop. |
+| `sev next [<exam>]` | Recommend the highest-impact next scenario or quiz domain (`--start`, `--short`, `--level <lvl>`, `--json`). With no exam, picks the lowest-readiness hands-on exam. |
+| `sev quiz <exam>` | Practice multiple-choice questions with explanations and doc links (`--count N`, `--all`, `--domain <slug>`). |
+| `sev mock [<exam>\|interview]` | Start or inspect a timed exam sitting or 60m mixed interview drill (`--minutes N`, `--questions N`, `--short`, `--warm`, `--end`). |
+| `sev mock next` | Stop a passed mock session and start the next unpassed scenario (`--stop-previous`, `--no-shell`). |
+| `sev history` | Show recent runs, pass rate, average solve time, and weakest exam domains (`--exam <exam>`, `--failed`, `--limit N`, `--json`). |
+| `sev review [<id>]` | Review a session's post-mortem summary and transcript (`--tail N`, `--raw`), or export a local Markdown runbook from a passed session (`--export-runbook`, `--out <path>`, `--force`). |
+| `sev init` | Clone or update scenarios and quizzes into `~/.sevzero/repo` (`--dir <path>`, `--ref <tag\|branch>`). |
+| `sev validate <target>` | Verify start -> fail -> solution -> pass -> stop (`<scenario>`, `--all`, `--since <rev>`, `--list`). |
 | `sev doctor` | Check local prerequisites (scenarios, quizzes, Docker, kind, kubectl, host tools). |
 | `sev version` | Print the `sev` version and Go runtime info. |
 

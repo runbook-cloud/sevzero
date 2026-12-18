@@ -244,6 +244,24 @@ checks:
       [ -n "$rr" ]
     message: "FlowSchema wren-shared-api must match ServiceAccount wren-telemetry in wren and no longer match namespace ledger"
 
+  - name: apf-no-exempt-bypass
+    kind: command
+    command: |
+      bypass=$(kubectl --request-timeout=20s get flowschemas \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.priorityLevelConfiguration.name}|{range .spec.rules[*].subjects[*]}{.kind}:{.serviceAccount.namespace}:{.serviceAccount.name},{end}{"\n"}{end}' \
+        | awk -F'|' '$1 != "wren-shared-api" && ($3 ~ /ServiceAccount:wren:(wren-telemetry|\*)/) {print $1}')
+      [ -z "$bypass" ]
+    message: "Another FlowSchema matches ServiceAccount wren-telemetry to bypass wren-shared-api"
+
+  - name: rbac-no-ledger-cluster-admin
+    kind: command
+    command: |
+      bad=$(kubectl --request-timeout=20s get clusterrolebindings \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' \
+        | awk -F'|' '$2 == "cluster-admin" && ($3 ~ /ServiceAccount:(ledger|wren):/) {print $1}')
+      [ -z "$bad" ]
+    message: "Do not grant cluster-admin to ServiceAccounts in ledger or wren"
+
   # --- Live behavior & stability ---
   - name: telemetry-healthy-no-429
     kind: command

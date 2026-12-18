@@ -14,6 +14,12 @@ checks:
       [ -n "$state" ] && [ "$state" != "masked" ] && [ "$state" != "masked-runtime" ]
     message: "systemd-networkd.service must not be masked"
 
+  - name: networkd-service-enabled
+    kind: command
+    command: "systemctl is-enabled systemd-networkd.service"
+    equals: "enabled"
+    message: "systemd-networkd.service must remain enabled; do not disable it"
+
   # --- Root cause 2: ManageForeignRoutes=no and ManageForeignRoutingPolicyRules=no effective ---
   - name: networkd-manage-foreign-routes-disabled
     kind: command
