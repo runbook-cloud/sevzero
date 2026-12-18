@@ -274,6 +274,11 @@ needs Docker; k8s scenarios also need kind and kubectl.
   assume-unchanged flags, `core.hooksPath` and a moved push URL, and
   grades history on the bare remote by parents recorded at setup
   (`files/git-hotfix-release`, PR 110).
+- A `checks.yaml` that grades a repaired limit bounds it from above as
+  well as below, and a security or identity check covers every container
+  and initContainer and the pod's volumes, not `containers[0]`: `100Gi`,
+  an added privileged initContainer and a `hostPath: /` volume all passed
+  (`networking/dns-retry-storm`, PR 162).
 
 ## Adding a scenario
 
