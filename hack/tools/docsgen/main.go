@@ -365,12 +365,13 @@ func renderScenarioNotes(s scenarioMeta) string {
 	case "approximated", "simulated":
 		notes = append(notes, fmt.Sprintf("[%s](fidelity.md)", s.Fidelity))
 	}
-	if s.Incident != nil && strings.HasPrefix(s.Incident.SourceURL, "https://") && !strings.ContainsAny(s.Incident.SourceURL, " \t\r\n()") {
+	if s.Incident != nil && strings.HasPrefix(s.Incident.SourceURL, "https://") && !strings.ContainsAny(s.Incident.SourceURL, " \t\r\n") {
 		label := "incident"
 		if s.Incident.Date != "" {
 			label = fmt.Sprintf("incident (%s)", s.Incident.Date)
 		}
-		notes = append(notes, fmt.Sprintf("[%s](%s)", label, s.Incident.SourceURL))
+		href := strings.NewReplacer("(", "%28", ")", "%29").Replace(s.Incident.SourceURL)
+		notes = append(notes, fmt.Sprintf("[%s](%s)", label, href))
 	}
 	return strings.Join(notes, ", ")
 }

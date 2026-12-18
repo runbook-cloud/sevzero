@@ -12,6 +12,37 @@ import (
 	"github.com/runbook-cloud/sevzero/internal/session"
 )
 
+func TestWarmCompatibleSystemNamespaceMutation(t *testing.T) {
+	t.Parallel()
+
+	makeDir := func(t *testing.T, setupScript string) *scenario.Spec {
+		t.Helper()
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, scenario.FileCluster), []byte("kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, scenario.FileSetup), []byte(setupScript), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return &scenario.Spec{
+			ID:    "k8s/networking/demo",
+			Track: scenario.TrackK8s,
+			Topic: "networking",
+			Dir:   dir,
+		}
+	}
+
+	mutating := makeDir(t, "#!/usr/bin/env bash\nkubectl -n kube-system patch deploy coredns -p '{}'\n")
+	if ok, reason := WarmCompatible(mutating); ok || !strings.Contains(reason, "kube-system") {
+		t.Fatalf("WarmCompatible(mutating) = (%v, %q), want (false, kube-system reason)", ok, reason)
+	}
+
+	readOnly := makeDir(t, "#!/usr/bin/env bash\n# kube-system patch comment\nkubectl -n kube-system get pods\n")
+	if ok, reason := WarmCompatible(readOnly); !ok {
+		t.Fatalf("WarmCompatible(readOnly) = (%v, %q), want (true, \"\")", ok, reason)
+	}
+}
+
 func TestWarmCompatible(t *testing.T) {
 	makeSpec := func(t *testing.T, track, topic, clusterYAML string, writeCluster bool) *scenario.Spec {
 		t.Helper()

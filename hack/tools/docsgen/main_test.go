@@ -216,6 +216,21 @@ func TestGenerateAndCheckAndDriftDetection(t *testing.T) {
 	}
 }
 
+func TestRenderScenarioNotesEscapesParentheses(t *testing.T) {
+	t.Parallel()
+	got := renderScenarioNotes(scenarioMeta{
+		Fidelity: "simulated",
+		Incident: &incidentMeta{
+			SourceURL: "https://example.com/postmortems/Outage_(DNS)",
+			Date:      "2024-12-11",
+		},
+	})
+	want := "[simulated](fidelity.md), [incident (2024-12-11)](https://example.com/postmortems/Outage_%28DNS%29)"
+	if got != want {
+		t.Fatalf("renderScenarioNotes() = %q, want %q", got, want)
+	}
+}
+
 func TestErrorHandling(t *testing.T) {
 	t.Parallel()
 

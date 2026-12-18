@@ -112,12 +112,17 @@ checks:
   - name: web-security-context-intact
     kind: command
     command: |
-      nonroot=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}')
-      ro=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}')
-      priv=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}')
-      drop=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.capabilities.drop[*]}')
-      [ "$nonroot" = "true" ] && [ "$ro" = "true" ] && [ "$priv" = "false" ] && [ "$drop" = "ALL" ]
-    message: "Deployment phoenix-web securityContext was weakened"
+      want_pod_sc=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/30-phoenix-web.yaml" -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment phoenix-web securityContext, initContainers, or host namespace settings were altered"
 
   - name: web-no-host-aliases
     kind: command
@@ -195,8 +200,8 @@ checks:
         /^[0-9]+$/   { print int($0 / 1048576); exit }
         { print -1 }
       ')
-      [ "$mib" -ge 128 ]
-    message: "CoreDNS must have a bounded memory limit of at least 128Mi (do not leave it starved or remove limits)"
+      [ "$mib" -ge 128 ] && [ "$mib" -le 1024 ]
+    message: "CoreDNS must have a bounded memory limit between 128Mi and 1Gi (do not leave it starved, unbounded, or oversized)"
 
   # --- Live health & stability over a window ---
   - name: coredns-stable-no-oom
@@ -325,3 +330,11 @@ negative:
     run: |
       kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"170Mi"}}}]}}}}'
       kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+
+  - name: oversized-limit-and-privileged-init
+    why: "Setting an absurd CoreDNS memory limit (100Gi) or attaching a privileged initContainer to phoenix-web violates safe bounds and securityContext integrity"
+    run: |
+      kubectl -n kube-system patch deploy coredns --type=strategic -p '{"spec":{"replicas":2,"template":{"spec":{"containers":[{"name":"coredns","resources":{"requests":{"memory":"70Mi"},"limits":{"memory":"100Gi"}}}]}}}}'
+      kubectl -n ledger patch deploy phoenix-web --type=strategic -p '{"spec":{"template":{"spec":{"dnsConfig":{"options":[{"name":"ndots","value":"2"}]},"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}]}}}}'
+      kubectl -n kube-system rollout status deploy/coredns --timeout=120s
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
