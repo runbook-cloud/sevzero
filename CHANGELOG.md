@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
+### Added
+
+- Optional `fidelity` (`native`, `approximated`, `simulated`), `fidelity_note`, and `incident` (`https://`-only `source_url`, `YYYY-MM-DD` `date`, `summary`) metadata in `spec/scenario.schema.json`, `spec/scenario-format.md`, `internal/scenario`, and `hack/tools/docsgen`.
+- Fidelity and runtime limits guide (`docs/fidelity.md`), accepted design record (`docs/proposals/fidelity-and-incident-replay.md`), and fidelity labels on the five non-native Cilium scenarios (`wireguard-between-nodes`, `expose-with-ip-pool`, `pod-cidr-split`, `egress-gateway`, `block-node-metadata`).
+- First flagship real-incident replay `fix` scenario: `k8s/networking/dns-retry-storm` (modeled on the 2019-01-07 Zalando CoreDNS `ndots:5` + retry amplification OOMKill outage) with 19 declarative `checks.yaml` assertions and 6 `negative:` shortcut regression tests, bringing the catalog to 169 scenarios.
+- Spoiler-free CLI UX: `sev start` prints `Fidelity note:` below the security baseline for non-native scenarios (never printing `incident` details), `sev list --json` includes `fidelity`, `fidelity_note`, and `incident`, and `sev review` prints a `Further reading:` section on passed sessions.
+- Zero-argument `sev next` recommendation mode across all configured exams (`cmd/sev/next.go`).
+- Comment-only OSS CodeRabbit v2 configuration (`.coderabbit.yaml`) scoped to Go, spec, and CI paths.
+
+### Fixed
+
+- Excluded scenarios that mutate `kube-system` (such as `k8s/networking/dns-retry-storm`) from shared `sev mock --warm` cluster reuse (`internal/runtime/kind/warm.go`) so system-namespace mutations never leak across timed drills.
+- Clarified Step 1 instructions in `k8s/workloads/guided-pod-debug`.
+
+### Changed
+
+- Aligned `README.md`, `CLAUDE.md`, `AGENTS.md`, and `.factory/prompts/{builder,red-team,retro,docs}.md` with the North-Star goal and explicit Non-goals.
+- Raised `.github/scorecard-baseline.json` to `9.0`, added weighted LPT sharding and 2-shard Linux splitting in `hack/tools/ciplan`, and added `scenarios` backfill mode to `.github/workflows/factory-review.yml`.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added
@@ -124,7 +145,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offline `check.sh` test harness (`hack/offline-checks/run.sh`) and affected-only CI validation (`sev validate --since`).
 - Release workflow with cross-platform archives (`darwin`/`linux`, `amd64`/`arm64`), SHA-256 checksums, and SLSA build provenance attestation.
 
-[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/runbook-cloud/sevzero/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/runbook-cloud/sevzero/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/runbook-cloud/sevzero/compare/v0.4.1...v1.0.0
 [0.4.1]: https://github.com/runbook-cloud/sevzero/compare/v0.4.0...v0.4.1

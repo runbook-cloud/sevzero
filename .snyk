@@ -1,8 +1,0 @@
-# Snyk (https://snyk.io) policy file.
-# Scenarios contain intentionally vulnerable security labs (e.g. reduce-host-footprint,
-# cis-apiserver-hardening) and vendored cluster add-ons (Cilium, Chaos Mesh, Falco,
-# Multus, CSI hostpath, NGINX Ingress) that are expected to trigger IaC checks.
-version: v1.25.0
-exclude:
-  global:
-    - scenarios/**
