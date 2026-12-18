@@ -224,6 +224,9 @@ func (a *app) printBrief(spec *scenario.Spec) {
 		fmt.Fprintln(w, "and deletes the cluster on `sev stop`. The cluster gets its own kubeconfig")
 		fmt.Fprintf(w, "under %s; your ~/.kube/config is never read or written.\n", a.opts.home)
 	}
+	if spec.EffectiveFidelity() != scenario.FidelityNative && strings.TrimSpace(spec.FidelityNote) != "" {
+		fmt.Fprintf(w, "Fidelity note: %s\n", strings.TrimSpace(spec.FidelityNote))
+	}
 	fmt.Fprintln(w)
 }
 

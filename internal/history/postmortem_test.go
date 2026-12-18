@@ -1,6 +1,7 @@
 package history
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,24 @@ func TestBuildPostMortem(t *testing.T) {
 	}
 	if len(pm.TopCommands) != 1 || pm.TopCommands[0] != (CommandCount{Name: "kubectl", Count: 2}) {
 		t.Errorf("TopCommands = %+v, want [kubectl:2]", pm.TopCommands)
+	}
+}
+
+func TestFormatFurtherReading(t *testing.T) {
+	if got := FormatFurtherReading("", ""); got != "" {
+		t.Errorf("empty = %q, want empty", got)
+	}
+	got := FormatFurtherReading(
+		"https://example.com/postmortems/dns-outage",
+		"CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries.",
+	)
+	for _, want := range []string{
+		"Further reading:",
+		"Summary: CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries.",
+		"Source:  https://example.com/postmortems/dns-outage",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("FormatFurtherReading missing %q:\n%s", want, got)
+		}
 	}
 }

@@ -38,16 +38,25 @@ var targetFiles = []string{
 	"docs/exam-coverage.md",
 }
 
+type incidentMeta struct {
+	SourceURL string `yaml:"source_url"`
+	Date      string `yaml:"date"`
+	Summary   string `yaml:"summary"`
+}
+
 type scenarioMeta struct {
-	ID        string   `yaml:"id"`
-	Title     string   `yaml:"title"`
-	Track     string   `yaml:"track"`
-	Topic     string   `yaml:"topic"`
-	Level     string   `yaml:"level"`
-	TimeLimit string   `yaml:"time_limit"`
-	Type      string   `yaml:"type"`
-	Runtime   string   `yaml:"runtime"`
-	Exams     []string `yaml:"exams"`
+	ID           string        `yaml:"id"`
+	Title        string        `yaml:"title"`
+	Track        string        `yaml:"track"`
+	Topic        string        `yaml:"topic"`
+	Level        string        `yaml:"level"`
+	TimeLimit    string        `yaml:"time_limit"`
+	Type         string        `yaml:"type"`
+	Runtime      string        `yaml:"runtime"`
+	Exams        []string      `yaml:"exams"`
+	Fidelity     string        `yaml:"fidelity"`
+	FidelityNote string        `yaml:"fidelity_note"`
+	Incident     *incidentMeta `yaml:"incident"`
 }
 
 func (s scenarioMeta) effectiveRuntime() string {
@@ -350,16 +359,39 @@ func renderQuizCountsTables(cat *catalog) string {
 	return strings.Join(sections, "\n\n")
 }
 
+func renderScenarioNotes(s scenarioMeta) string {
+	var notes []string
+	switch s.Fidelity {
+	case "approximated", "simulated":
+		notes = append(notes, fmt.Sprintf("[%s](fidelity.md)", s.Fidelity))
+	}
+	if s.Incident != nil && strings.HasPrefix(s.Incident.SourceURL, "https://") && !strings.ContainsAny(s.Incident.SourceURL, " \t\r\n") {
+		label := "incident"
+		if s.Incident.Date != "" {
+			label = fmt.Sprintf("incident (%s)", s.Incident.Date)
+		}
+		href := strings.NewReplacer("(", "%28", ")", "%29").Replace(s.Incident.SourceURL)
+		notes = append(notes, fmt.Sprintf("[%s](%s)", label, href))
+	}
+	return strings.Join(notes, ", ")
+}
+
 func renderScenarioTable(cat *catalog) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## All %d scenarios\n\n", len(cat.scenarios))
-	b.WriteString("`sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`).\n\n")
-	b.WriteString("| Scenario | Type | Level | Time | Runtime | Title |\n")
-	b.WriteString("|---|---|---|---|---|---|\n")
+	b.WriteString("`sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).\n\n")
+	b.WriteString("| Scenario | Type | Level | Time | Runtime | Title | Notes |\n")
+	b.WriteString("|---|---|---|---|---|---|---|\n")
 	for _, s := range cat.scenarios {
 		title := strings.ReplaceAll(s.Title, "|", `\|`)
-		fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n",
-			s.ID, s.Type, s.Level, s.TimeLimit, s.effectiveRuntime(), title)
+		notes := renderScenarioNotes(s)
+		if notes == "" {
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s | |\n",
+				s.ID, s.Type, s.Level, s.TimeLimit, s.effectiveRuntime(), title)
+		} else {
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s | %s |\n",
+				s.ID, s.Type, s.Level, s.TimeLimit, s.effectiveRuntime(), title, notes)
+		}
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

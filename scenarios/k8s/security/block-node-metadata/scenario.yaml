@@ -39,3 +39,5 @@ hints:
 exams:
   - cks/cluster-setup
   - cka/servicing-and-networking
+fidelity: simulated
+fidelity_note: "Cloud instance metadata (169.254.169.254) is mocked by an in-cluster pod (wren-metadata) via host PREROUTING DNAT."

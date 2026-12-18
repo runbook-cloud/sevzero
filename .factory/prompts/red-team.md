@@ -71,6 +71,9 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
    - **Portability and k8s constraints:** k8s scripts are bash 3.2 compatible and use `kubectl` only (no `jq`); never hard-code `x86_64-linux-gnu`; no debugger attach (`strace -p` / ptrace).
    - **Exam tags:** `exams:` entries in `scenario.yaml` match domain IDs in `internal/exam`.
    - **Originality:** original incidents and wording; nothing copied or paraphrased from training sites, courses, or exam dumps.
+   - **Non-goals compliance:** verify `setup.sh`, `checks.yaml`, `check.sh`, and `solution.sh` never reference `~/.kube/config` or external user clusters.
+   - **Fidelity honesty:** flag scenarios that mock cloud/external endpoints or test kernel-level CNI features in `kind` without setting `fidelity` (`approximated` or `simulated`) and `fidelity_note` in `scenario.yaml`.
+   - **Incident originality:** for any scenario with an `incident:` block, verify zero copied prose or manifests and zero real-company branding outside `incident.source_url` and `incident.summary`.
 
 ## Outputs
 

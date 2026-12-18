@@ -100,6 +100,25 @@ func FormatCommandSummary(commandCount int, top []CommandCount) string {
 	return fmt.Sprintf("~%d (top: %s)", commandCount, strings.Join(parts, ", "))
 }
 
+// FormatFurtherReading formats a post-pass "Further reading" block for an
+// incident-replay scenario. Returns "" when sourceURL and summary are empty.
+func FormatFurtherReading(sourceURL, summary string) string {
+	sourceURL = strings.TrimSpace(sourceURL)
+	summary = strings.TrimSpace(summary)
+	if sourceURL == "" && summary == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nFurther reading:\n")
+	if summary != "" {
+		fmt.Fprintf(&b, "  Summary: %s\n", summary)
+	}
+	if sourceURL != "" {
+		fmt.Fprintf(&b, "  Source:  %s\n", sourceURL)
+	}
+	return b.String()
+}
+
 // AnalyzeTranscript estimates the number of shell commands executed in a
 // cleaned transcript and returns the most frequent diagnostic/fix commands.
 func AnalyzeTranscript(cleaned string) (int, []CommandCount) {

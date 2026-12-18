@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: false
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    drafts: false
+  path_filters:
+    - "cmd/**"
+    - "internal/**"
+    - "hack/**"
+    - "spec/**"
+    - ".github/**"
+    - "!scenarios/**"
+    - "!quizzes/**"
+  path_instructions:
+    - path: "**/*.go"
+      instructions: |
+        - Never read, modify, or fall back to `~/.kube/config`, and never run chaos, checks, or inspection against a user's live clusters or hosts. Kubernetes sessions must use a session-private kubeconfig only.
+        - Keep Go unit tests race-safe (`go test -race`) and maintain >= 80% total statement coverage (`make coverage`).
+        - Readiness and mock scores measure practice on this repository's material only; never present them as official exam score predictions.
+    - path: "internal/policy/**"
+      instructions: |
+        - `internal/policy` defines the container and runtime security baseline (non-root, all capabilities dropped, no network by default).
+        - Every default must have a unit test, and the sandbox baseline must never be relaxed to accommodate a chaos tool or scenario.
+    - path: "spec/**"
+      instructions: |
+        - Keep `spec/scenario.schema.json`, `spec/checks.schema.json`, and `spec/scenario-format.md` strictly synchronized with the Go types and validation in `internal/scenario/` and `internal/grader/`.
+    - path: ".github/**"
+      instructions: |
+        - Pin all third-party GitHub Actions (`uses:`) to full 40-character commit SHAs with a trailing version comment.
+        - Enforce least-privilege `permissions:` blocks and ensure workflows remain `actionlint`-clean.

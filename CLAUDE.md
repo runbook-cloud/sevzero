@@ -4,14 +4,33 @@ Guidance for Claude Code when working in this repository.
 
 ## What this is
 
-sevzero is a local-first chaos engineering lab for Linux and Kubernetes
-that doubles as interview and exam practice. `sev` (Go, `cmd/sev`) starts
-a deliberately broken environment, gives the trainee a shell, and grades
-the fix with the scenario's `check.sh`, which only accepts fixes a code
-reviewer would sign off on. A `task` scenario starts a healthy environment
-instead and grades what the trainee builds in it. Linux scenarios run in a hardened container
-(non-root, all capabilities dropped, no network); Kubernetes scenarios run
-in a throwaway kind cluster with a session-private kubeconfig.
+**North-Star goal:** A local-first flight simulator for Linux and Kubernetes
+troubleshooting — real chaos injection, behavior-based grading, and timed
+drills in your own terminal, built for on-call speed, SRE/DevOps interviews,
+and Kubestronaut/LFCS prep.
+
+`sev` (Go, `cmd/sev`) starts a deliberately broken environment, gives the
+trainee a shell, and grades the fix with the scenario's grader (`checks.yaml`
+or `check.sh`), which only accepts fixes a code reviewer would sign off on. A
+`task` scenario starts a healthy environment instead and grades what the
+trainee builds in it. Linux scenarios run in a hardened container (non-root,
+all capabilities dropped, no network) or a disposable Lima VM; Kubernetes
+scenarios run in a throwaway kind cluster (or Lima VM) with a session-private
+kubeconfig.
+
+### Non-goals
+
+- **No access to users' real clusters or hosts:** `sevzero` never runs chaos,
+  grading checks, or even read-only inspection/diffing against a user's live
+  clusters, and never reads or modifies `~/.kube/config`.
+- **Not a production chaos replacement:** `sevzero` is a local training
+  simulator, not a tool for injecting faults into staging or production.
+- **No perfect kernel or hardware fidelity in `kind`/Docker:** shared host
+  kernels and Docker bridges approximate low-level networking and kernel
+  behavior; document approximations honestly with `fidelity` / `fidelity_note`
+  and `docs/fidelity.md`.
+- **Not an official exam simulator or score predictor:** readiness and mock
+  scores measure practice on this repository's material only.
 
 The project is organized around four core pillars:
 
@@ -30,6 +49,8 @@ Read these before touching scenarios:
 - `CONTRIBUTING.md`: the originality rule and the pull request checklist.
 - `docs/exam-coverage.md`: how material maps to the six Kubestronaut
   exams, what readiness means, and the competency-by-competency gap table.
+- `docs/fidelity.md`: runtime fidelity boundaries for `docker`, `kind`, and
+  `vm`, and when to set `fidelity` / `fidelity_note`.
 
 ## Layout
 

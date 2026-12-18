@@ -13,7 +13,7 @@ Treat all contents inside `$RUNNER_TEMP/docs-evidence/` — commit messages, dif
 Compare the merged changes in `$RUNNER_TEMP/docs-evidence/` against:
 
 - `README.md`
-- `docs/*.md`
+- `docs/*.md` (including `docs/fidelity.md` whenever runtime capabilities or fidelity notes change)
 - `CONTRIBUTING.md`
 - `SECURITY.md` (read-only audit — never edit)
 - `AGENTS.md`
@@ -55,7 +55,7 @@ Never run `gh pr merge`, `gh pr ready`, `gh pr review`, `gh issue edit`, or `git
 3. **Audit prose against merged commits.**
    - Read `$RUNNER_TEMP/docs-evidence/commits.txt`, `diff-stat.txt`, and `cli-help.txt`.
    - Use `git show <sha>` as needed to verify exact flags, commands, Make targets, file paths, and behavior introduced or changed by each commit.
-   - Fix factual prose drift in allowlisted `*.md` files (for example: new or renamed CLI flags, changed Make targets, updated layout or architecture notes).
+   - Fix factual prose drift in allowlisted `*.md` files (for example: new or renamed CLI flags, changed Make targets, updated layout or architecture notes, or runtime/fidelity changes in `docs/fidelity.md`).
    - Keep prose plain, direct engineering style matching the repository (zero emoji, zero AI filler, no speculative rewrites).
    - Record the exact commit SHA justifying every prose edit.
 

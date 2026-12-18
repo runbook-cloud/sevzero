@@ -39,9 +39,36 @@ hints:                                # 1-10 entries, revealed one at a time
 privileges: []                        # optional, see Privileges
 exams:                                # optional, see Exam tags
   - cka/troubleshooting
+fidelity: approximated                # optional: native (default) | approximated | simulated
+fidelity_note: >-                     # required when fidelity is approximated or simulated (20-300 chars)
+  L2 announcements run over a single Docker bridge rather than physical switches.
+incident:                             # optional, see Incident attribution
+  source_url: https://example.com/postmortems/2019-01-07-dns
+  date: "2019-01-07"
+  summary: "CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries."
 ```
 
 `time_limit` is advisory: `sev` displays remaining time on shell entry and records whether checks ran within the limit, without killing the session.
+
+### Fidelity labels
+
+`fidelity` is optional and defaults to `native` when omitted. Set it when the local runtime diverges materially from a standard Linux host or multi-node cluster:
+
+- `native` (default): the runtime exercises the real subsystem taught by the scenario without material divergence.
+- `approximated`: the real control plane or tool runs, but host-kernel sharing, single-bridge networking, or single-node topology changes low-level behavior (for example, WireGuard MTU overhead or ARP broadcast domains).
+- `simulated`: a key external dependency (such as cloud instance metadata or an external partner endpoint) is mocked by an in-cluster stand-in.
+
+Whenever `fidelity` is `approximated` or `simulated`, `fidelity_note` (20-300 characters, single line, no control characters) is required and is printed below the security baseline by `sev start`.
+
+### Incident attribution
+
+`incident` optionally links a scenario to a public postmortem whose technical failure mechanism it models:
+
+- `source_url`: public `https://` URL (non-HTTPS schemes, credentials, whitespace, and control characters are rejected).
+- `date`: incident date in `YYYY-MM-DD` format.
+- `summary`: 20-240 character single-line summary.
+
+To avoid spoilers, `sev start` never prints `incident.summary` or `incident.source_url`; `sev review` prints them under "Further reading" only after the session passes. Scenario descriptions, manifests, namespaces, and hints must remain original and free of third-party company names.
 
 ### Exam tags
 

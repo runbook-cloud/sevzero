@@ -5,12 +5,15 @@ package scenario
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.yaml.in/yaml/v3"
 
@@ -29,6 +32,22 @@ const (
 	RuntimeDocker = "docker"
 	RuntimeKind   = "kind"
 	RuntimeVM     = "vm"
+)
+
+// Fidelity levels.
+const (
+	FidelityNative       = "native"
+	FidelityApproximated = "approximated"
+	FidelitySimulated    = "simulated"
+)
+
+// Fidelity note and incident metadata bounds.
+const (
+	MinFidelityNoteLen    = 20
+	MaxFidelityNoteLen    = 300
+	MinIncidentSummaryLen = 20
+	MaxIncidentSummaryLen = 240
+	MaxIncidentURLLen     = 500
 )
 
 // VM bounds.
@@ -84,10 +103,12 @@ var (
 	vmMemoryPattern  = regexp.MustCompile(`^[1-4]GiB$`)
 	vmDiskPattern    = regexp.MustCompile(`^([6-9]|1[0-9]|20)GiB$`)
 	vmExtraDiskSize  = regexp.MustCompile(`^([1-9]|10)GiB$`)
+	datePattern      = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 	levels           = []string{"beginner", "intermediate", "advanced"}
 	types            = []string{TypeFix, TypeCTF, TypeTask, TypeGuided}
 	implemented      = []string{TypeFix, TypeCTF, TypeTask, TypeGuided}
 	runtimes         = []string{RuntimeDocker, RuntimeKind, RuntimeVM}
+	fidelities       = []string{FidelityNative, FidelityApproximated, FidelitySimulated}
 
 	// FlagPattern is the shape of a ctf flag: sev{ and 16 lowercase hex
 	// digits. setup.sh derives the digits from the session nonce
@@ -113,6 +134,13 @@ type VMConfig struct {
 type Step struct {
 	Title  string `yaml:"title" json:"title"`
 	Prompt string `yaml:"prompt" json:"prompt"`
+}
+
+// Incident optionally attributes a scenario to a public postmortem.
+type Incident struct {
+	SourceURL string `yaml:"source_url" json:"source_url"`
+	Date      string `yaml:"date" json:"date"`
+	Summary   string `yaml:"summary" json:"summary"`
 }
 
 // Guided step bounds.
@@ -147,6 +175,14 @@ type Spec struct {
 	Runtime string `yaml:"runtime,omitempty"`
 	// VM holds optional sizing and extra disks when Runtime is vm.
 	VM *VMConfig `yaml:"vm,omitempty"`
+	// Fidelity classifies how closely the local runtime reproduces production
+	// behavior (native, approximated, simulated). Optional; defaults to native.
+	Fidelity string `yaml:"fidelity,omitempty"`
+	// FidelityNote explains in one sentence what differs from a real host or
+	// cluster. Required when Fidelity is approximated or simulated.
+	FidelityNote string `yaml:"fidelity_note,omitempty"`
+	// Incident optionally attributes the scenario to a public postmortem.
+	Incident *Incident `yaml:"incident,omitempty"`
 
 	// Dir is the absolute scenario directory. Not part of the YAML.
 	Dir string `yaml:"-"`
@@ -176,6 +212,15 @@ func (s *Spec) EffectiveRuntime() string {
 		return RuntimeKind
 	}
 	return RuntimeDocker
+}
+
+// EffectiveFidelity returns the resolved fidelity level for this scenario:
+// explicit Fidelity when set, otherwise native.
+func (s *Spec) EffectiveFidelity() string {
+	if s.Fidelity != "" {
+		return s.Fidelity
+	}
+	return FidelityNative
 }
 
 // PracticeFor reports whether the scenario is tagged for the exam, and with
@@ -378,6 +423,38 @@ func (s *Spec) validate() error {
 		seenRef[ref] = true
 	}
 
+	if s.Fidelity != "" && !contains(fidelities, s.Fidelity) {
+		add("fidelity must be one of %s, got %q", strings.Join(fidelities, ", "), s.Fidelity)
+	}
+	noteRequired := s.Fidelity == FidelityApproximated || s.Fidelity == FidelitySimulated
+	if s.FidelityNote != "" {
+		if hasControlChars(s.FidelityNote) {
+			add("fidelity_note must not contain control characters")
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(s.FidelityNote)); n < MinFidelityNoteLen || n > MaxFidelityNoteLen {
+			add("fidelity_note must be %d-%d characters, got %d", MinFidelityNoteLen, MaxFidelityNoteLen, n)
+		}
+	} else if noteRequired {
+		add("fidelity_note is required when fidelity is %q", s.Fidelity)
+	}
+
+	if s.Incident != nil {
+		if err := validateIncidentURL(s.Incident.SourceURL); err != nil {
+			add("incident.source_url: %v", err)
+		}
+		if !datePattern.MatchString(s.Incident.Date) {
+			add("incident.date %q must be in YYYY-MM-DD format", s.Incident.Date)
+		} else if _, err := time.Parse("2006-01-02", s.Incident.Date); err != nil {
+			add("incident.date %q is not a valid calendar date", s.Incident.Date)
+		}
+		if hasControlChars(s.Incident.Summary) {
+			add("incident.summary must not contain control characters")
+		}
+		if n := utf8.RuneCountInString(strings.TrimSpace(s.Incident.Summary)); n < MinIncidentSummaryLen || n > MaxIncidentSummaryLen {
+			add("incident.summary must be %d-%d characters, got %d", MinIncidentSummaryLen, MaxIncidentSummaryLen, n)
+		}
+	}
+
 	for _, name := range []string{FileSetup, FileSolution} {
 		if err := requireFile(s.Dir, name); err != nil {
 			add("%v", err)
@@ -518,6 +595,36 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
+}
+
+func hasControlChars(s string) bool {
+	return strings.ContainsFunc(s, unicode.IsControl)
+}
+
+func validateIncidentURL(raw string) error {
+	if raw == "" {
+		return errors.New("must be a non-empty https:// URL")
+	}
+	if len(raw) > MaxIncidentURLLen {
+		return fmt.Errorf("must be at most %d characters, got %d", MaxIncidentURLLen, len(raw))
+	}
+	if strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
+		return errors.New("must not contain whitespace or control characters")
+	}
+	if !strings.HasPrefix(raw, "https://") {
+		return fmt.Errorf("must use the https:// scheme, got %q", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "https" || u.Host == "" || u.Hostname() == "" {
+		return fmt.Errorf("must be a valid https:// URL with a host, got %q", raw)
+	}
+	if u.User != nil {
+		return errors.New("must not embed credentials")
+	}
+	return nil
 }
 
 type scenarioCandidate struct {

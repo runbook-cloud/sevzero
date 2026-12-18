@@ -1,0 +1,38 @@
+spec_version: 1
+id: k8s/networking/dns-retry-storm
+title: CoreDNS OOMKills under DNS retry amplification
+description: |
+  On-call alert: DNS lookups are failing across namespace ledger. The
+  bystander workload phoenix-worker cannot reliably reach phoenix-api, and
+  phoenix-web is reporting lookup errors against both phoenix-api and its
+  partner rates endpoints (*.rates.partner.internal). CoreDNS pods in
+  kube-system are restarting repeatedly.
+
+  Restore stable cluster DNS and recover both phoenix-web and phoenix-worker:
+  - Stop the DNS query amplification originating from phoenix-web by fixing
+    its pod DNS configuration in place.
+  - Right-size CoreDNS memory in kube-system with a safe, bounded memory
+    limit (do not remove memory limits).
+  - Leave phoenix-api and phoenix-worker untouched, keep phoenix-web running
+    with its original image, command, and securityContext, and do not bypass
+    cluster DNS with hostAliases or static hosts entries.
+track: k8s
+topic: networking
+level: advanced
+time_limit: 30m
+type: fix
+hints:
+  - "Inspect CoreDNS pods in kube-system (kubectl -n kube-system get pods -l k8s-app=kube-dns and describe them) to confirm why they are restarting, and check logs for phoenix-web and phoenix-worker in ledger."
+  - "Check CoreDNS's memory limit in deploy/coredns and inspect /etc/resolv.conf inside phoenix-web. With default ndots:5, every multi-label lookup like q1.rates.partner.internal walks every cluster search domain first, multiplying NXDOMAIN queries into CoreDNS's cache until it OOMKills."
+  - "Patch deploy/coredns in kube-system to give it a bounded memory limit (for example 170Mi), and set spec.template.spec.dnsConfig.options with name: ndots and value: \"2\" (or \"1\") on deploy/phoenix-web in ledger."
+exams:
+  - cka/servicing-and-networking
+  - cka/troubleshooting
+  - ckad/services-and-networking
+  - ckne/service-networking-and-dns
+fidelity: simulated
+fidelity_note: "External partner DNS endpoints (*.rates.partner.internal) are simulated by a local CoreDNS template zone backed by phoenix-api rather than external upstream DNS servers."
+incident:
+  source_url: https://github.com/zalando-incubator/kubernetes-on-aws/blob/dev/docs/postmortems/jan-2019-dns-outage.md
+  date: "2019-01-07"
+  summary: "CoreDNS OOMKill triggered by ndots:5 DNS amplification during upstream retries."

@@ -36,3 +36,5 @@ hints:
   - "Under spec.egressGateway, set nodeSelector.matchLabels to {role: egress-gateway} (with interface: eth0 or omitted). Then ledger/phoenix-reporter logs partner=<worker2 IP> other=<worker IP> while the other callers stay on <worker IP>."
 exams:
   - ckne/advanced-traffic-management
+fidelity: simulated
+fidelity_note: "External partner endpoints (198.51.100.50/60) are simulated on the control-plane container over a shared Docker bridge rather than external routed networks."

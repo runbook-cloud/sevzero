@@ -72,6 +72,9 @@ func WarmCompatible(spec *scenario.Spec) (bool, string) {
 	if spec.Topic == "control-plane" {
 		return false, "control-plane scenario requires an isolated cluster"
 	}
+	if mutatesSystemNamespace(spec.Path(scenario.FileSetup)) {
+		return false, "scenario mutates kube-system and requires an isolated cluster"
+	}
 
 	clusterFile := spec.Path(scenario.FileCluster)
 	data, err := os.ReadFile(clusterFile)
@@ -295,4 +298,36 @@ func (r *Runtime) StartOnWarmCluster(ctx context.Context, spec *scenario.Spec, s
 		return fmt.Errorf("setup.sh exited %d:\n%s", setup.ExitCode, setup.Output())
 	}
 	return nil
+}
+
+// mutatesSystemNamespace reports whether setup.sh mutates resources in
+// kube-system (for example CoreDNS ConfigMaps or Deployments). Shared warm
+// clusters preserve kube-system across resets, so any scenario that mutates
+// kube-system must run in an isolated cluster.
+func mutatesSystemNamespace(setupPath string) bool {
+	data, err := os.ReadFile(setupPath)
+	if err != nil {
+		return false
+	}
+	mutatingVerbs := []string{
+		"apply", "replace", "patch", "delete", "scale", "edit",
+		"rollout", "create", "annotate", "label", "cordon", "drain",
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !strings.Contains(trimmed, "kube-system") {
+			continue
+		}
+		for _, field := range strings.Fields(trimmed) {
+			for _, verb := range mutatingVerbs {
+				if field == verb {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

@@ -94,8 +94,8 @@ Run this section **only** when `$RUNNER_TEMP/evidence/trigger.txt` contains `pla
    Include in each issue body: scenario ID, grader type (`checks.yaml` or `check.sh`), observed escape rate or unreviewed-since timestamp, any recorded shortcuts/escapes from `.factory/metrics.jsonl` or `redteam.jsonl`, and concrete hardening goals.
 3. **Prefer `grader:harden` over new-scenario gaps:** While **any** `grader:harden` issue is open (whether already open before this run or just created above), do **not** open new-scenario gap issues.
 4. **New-scenario gap issues (only when zero `grader:harden` issues are open):**
-   - Read `docs/exam-coverage.md`, `internal/exam/`, `docs/scenarios.md`, and `$RUNNER_TEMP/evidence/open-issues.json`.
-   - Identify the highest-value Docker/kind-compatible competency gaps (single-direction exam competencies missing their repair or build counterpart, or thin domains). Skip VM-only topics (`kubeadm` upgrades, AppArmor) until the `v1.0.0` VM runtime exists.
+   - Read `CLAUDE.md` (including `### Non-goals`), `docs/exam-coverage.md`, `internal/exam/`, `docs/scenarios.md`, and `$RUNNER_TEMP/evidence/open-issues.json`.
+   - Identify the highest-value Docker/kind-compatible competency gaps (single-direction exam competencies missing their repair or build counterpart, or thin domains). Respect all `CLAUDE.md` Non-goals (never propose scenarios that connect to or inspect users' live clusters or require external cloud APIs), and do not propose `runtime: vm` scenarios until automated VM CI validation is enabled.
    - Skip any topic that already has an open issue in `$RUNNER_TEMP/evidence/open-issues.json`.
    - Open **at most 3** issues using `gh issue create --label scenario --label factory:proposed --title "..." --body-file ...`:
      - Match the fields of `.github/ISSUE_TEMPLATE/new_scenario.yml`: Track (`linux` or `k8s`), Failure domain, Exam domain, Incident summary (original Ledger / `phoenix-*` / `wren-*` scenario, type `fix`/`task`/`ctf`/`guided`), Expected reviewer-grade fix and at least 2 rejected shortcuts, and Originality confirmation.
