@@ -225,7 +225,9 @@ func IsReadOnlyCommand(raw string) bool {
 		return isReadOnlySystemctl(args)
 	case "journalctl":
 		return isReadOnlyJournalctl(args)
-	case "ss", "ps", "df", "free", "ls", "cat", "head", "tail", "stat":
+	case "ss":
+		return isReadOnlySS(args)
+	case "ps", "df", "free", "ls", "cat", "head", "tail", "stat":
 		return true
 	default:
 		return false
@@ -559,6 +561,21 @@ func isReadOnlyJournalctl(args []string) bool {
 			if a == bad || strings.HasPrefix(a, bad+"=") {
 				return false
 			}
+		}
+	}
+	return true
+}
+
+func isReadOnlySS(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "--kill" || strings.HasPrefix(a, "--kill=") {
+			return false
+		}
+		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.ContainsRune(a[1:], 'K') {
+			return false
 		}
 	}
 	return true

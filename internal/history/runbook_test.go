@@ -138,6 +138,11 @@ func TestIsReadOnlyCommand(t *testing.T) {
 		"journalctl --vacuum-size=10M",
 		"journalctl --rotate",
 		"journalctl --flush",
+		// Unsafe ss (socket kill)
+		"ss -K dst 10.0.0.1",
+		"ss --kill dst 10.0.0.1",
+		"ss -tK dst 10.0.0.1",
+		"ss -ntK",
 		// Wrappers, env assignments, path-prefixed binaries, unlisted tools
 		"sudo kubectl get pods",
 		"env kubectl get pods",
