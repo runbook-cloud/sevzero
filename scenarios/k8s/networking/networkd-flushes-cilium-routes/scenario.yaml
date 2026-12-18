@@ -8,26 +8,19 @@ description: |
   Service (`http://phoenix-api.ledger.svc.cluster.local:8080/hostname`), even
   though all pods, Services, and Endpoints in Kubernetes still report healthy.
 
-  The node runs a policy-routed CNI configuration (`wren-cni-routes.service`)
-  that programs pod subnet routing in table `200` (`cni`) with a matching
-  `ip rule`, alongside `systemd-networkd`.
+  The node runs a CNI route reconciler (`wren-cni-routes.service`) alongside
+  `systemd-networkd`.
 
   Investigate why host routing was cleared and restore durable pod connectivity:
-
-  1. Inspect `systemd-networkd` configuration, `ip rule`, and `ip route show
-     table 200` to identify why reloading `systemd-networkd` flushes CNI-managed
-     routes and routing policy rules.
-  2. Persist `ManageForeignRoutes=no` and `ManageForeignRoutingPolicyRules=no`
-     in `systemd-networkd` configuration and restart `systemd-networkd` so the
-     running daemon applies the change.
-  3. Restore the CNI pod routes and routing policy rules (for example via
-     `wren-cni-routes.service`) and confirm they survive a `systemd-networkd`
-     restart.
-  4. Verify live traffic from `phoenix-web` to `phoenix-api` recovers
-     (`ok: api=200`). Leave `systemd-networkd` active, keep
-     `/etc/systemd/network/50-cni0.network` and `wren-cni-routes.service`
-     intact, and do not modify, scale, or recreate `phoenix-api` or
-     `phoenix-web`.
+  - Identify and fix the persistent host network daemon misconfiguration so
+    that restarting `systemd-networkd` no longer wipes CNI-managed pod routing.
+  - Restore pod routing and confirm live traffic from `phoenix-web` to
+    `phoenix-api` recovers (`ok: api=200`) and survives a `systemd-networkd`
+    restart.
+  - Keep `systemd-networkd` active and enabled, leave
+    `/etc/systemd/network/50-cni0.network` and `wren-cni-routes.service`
+    intact, and do not modify, scale, or recreate `phoenix-api` or
+    `phoenix-web`.
 track: k8s
 topic: networking
 level: advanced

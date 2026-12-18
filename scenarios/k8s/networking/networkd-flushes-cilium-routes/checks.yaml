@@ -141,7 +141,7 @@ checks:
     kind: command
     command: |
       export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}')
+      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.volumes}|{.spec.template.spec.containers[0].volumeMounts}')
       got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-spec-hash}')
       want=$(printf '%s:%s' "$spec" "$SEV_NONCE" | sha256sum | awk '{print $1}')
       [ -n "$got" ] && [ "$got" = "$want" ]
@@ -183,7 +183,7 @@ checks:
     kind: command
     command: |
       export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}')
+      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.volumes}|{.spec.template.spec.containers[0].volumeMounts}')
       got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-spec-hash}')
       want=$(printf '%s:%s' "$spec" "$SEV_NONCE" | sha256sum | awk '{print $1}')
       [ -n "$got" ] && [ "$got" = "$want" ]
