@@ -371,3 +371,12 @@ the same shortcuts as `check.sh`:
 - **Keep `command` blocks macOS/bash 3.2 portable.** Every `command` in a
   k8s `checks.yaml` runs on the host, so follow the same `kubectl`-only,
   no-`jq`, no-`| grep -q`, BSD-safe rules as `check.sh`.
+- **Bound every number, scan every container.** A lower bound on a limit
+  lets `100Gi` pass: give a repaired limit a ceiling too. A
+  securityContext, image or command check that reads `containers[0]`
+  lets an added initContainer, sidecar or `hostPath` volume through:
+  iterate over `containers` and `initContainers`, require the container
+  and volume lists to equal the manifest's, and reject `privileged`,
+  `hostPath` and added capabilities anywhere in the pod spec. Each such
+  shortcut becomes a `negative:` entry (`networking/dns-retry-storm`,
+  PR 162).

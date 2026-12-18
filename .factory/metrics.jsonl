@@ -83,3 +83,9 @@
 {"ts":"2026-12-16T13:14:35Z","event":"merge","pr":158}
 {"ts":"2026-12-17T11:06:22Z","event":"merge","pr":160}
 {"ts":"2026-12-17T12:00:00Z","event":"retro","prs_considered":[158,160],"lessons":0,"reviews":0,"escapes":0,"merges":2,"reverts":0}
+{"ts":"2026-12-18T03:54:56Z","event":"merge","pr":161}
+{"ts":"2026-12-17T17:17:07Z","event":"review","pr":162,"scenarios":["k8s/networking/dns-retry-storm"],"shortcuts_tried":2,"novel_shortcuts":1,"escapes":1,"rule_violations":1,"outcome":"findings","per_scenario":[{"scenario":"k8s/networking/dns-retry-storm","grader_type":"checks.yaml","shortcuts_tried":2,"escapes":1}]}
+{"ts":"2026-12-17T17:57:55Z","event":"review","pr":162,"scenarios":["k8s/networking/dns-retry-storm"],"shortcuts_tried":1,"novel_shortcuts":1,"escapes":1,"rule_violations":0,"outcome":"findings","per_scenario":[{"scenario":"k8s/networking/dns-retry-storm","grader_type":"checks.yaml","shortcuts_tried":1,"escapes":1}]}
+{"ts":"2026-12-18T00:00:00Z","event":"review","pr":162,"scenarios":["k8s/networking/dns-retry-storm"],"shortcuts_tried":2,"novel_shortcuts":2,"escapes":1,"rule_violations":2,"outcome":"findings","per_scenario":[{"scenario":"k8s/networking/dns-retry-storm","grader_type":"checks.yaml","shortcuts_tried":2,"escapes":1}]}
+{"ts":"2026-12-18T03:13:13Z","event":"review","pr":162,"scenarios":["k8s/networking/dns-retry-storm"],"shortcuts_tried":4,"novel_shortcuts":3,"escapes":1,"rule_violations":0,"outcome":"findings","per_scenario":[{"scenario":"k8s/networking/dns-retry-storm","grader_type":"checks.yaml","shortcuts_tried":4,"escapes":1}]}
+{"ts":"2026-12-18T04:00:00Z","event":"retro","prs_considered":[161,162],"lessons":3,"reviews":4,"escapes":4,"merges":1,"reverts":0}

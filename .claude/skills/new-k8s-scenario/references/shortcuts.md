@@ -170,3 +170,17 @@ Declarative checks (`checks.yaml`)
   example a 10-iteration `availableReplicas` or `logs --tail=1` loop)
   and break immediately after (`networking/no-endpoints`,
   `resources/over-quota`).
+- **Unbounded or oversized limit:** raise a memory or CPU limit on the
+  component being repaired to an absurd value (`64Gi`, `100Gi`) or to a
+  large one (`1Gi`) when the check only requires "at least N" or "set"
+  (`networking/dns-retry-storm`, PR 162). Bound the value from above, or
+  prove the behaviour the limit was for.
+- **Extra container or volume on a graded workload:** add an
+  initContainer, a sidecar, a privileged container or a `hostPath: /`
+  volume while the checks read `containers[0]` only
+  (`networking/dns-retry-storm`, PR 162). Compare every container and
+  initContainer's securityContext and the pod's volumes with the manifest.
+- **Minimal-edit boundary:** set the one accepted value at its exact
+  boundary (limit exactly the floor, request left starved) and see
+  whether the check wants more than the symptom needs
+  (`networking/dns-retry-storm`, PR 162).
