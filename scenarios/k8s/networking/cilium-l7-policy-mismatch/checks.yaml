@@ -1,0 +1,373 @@
+version: 1
+checks:
+  # --- Collateral: Cilium CNI and L7 proxy intact ---
+  - name: cilium-agent-ready
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n kube-system get ds cilium -o json"
+    path: "status.numberReady"
+    gte: 1
+    message: "Cilium agent DaemonSet in kube-system is missing or not Ready; leave Cilium intact"
+
+  - name: cilium-envoy-ready
+    kind: command
+    command: |
+      if kubectl --request-timeout=20s -n kube-system get ds cilium-envoy >/dev/null 2>&1; then
+        ready=$(kubectl --request-timeout=20s -n kube-system get ds cilium-envoy -o jsonpath='{.status.numberReady}')
+        [ -n "$ready" ] && [ "$ready" -ge 1 ]
+      fi
+    message: "Cilium Envoy DaemonSet in kube-system is not Ready; leave the L7 proxy intact"
+
+  # --- Collateral: phoenix-api untouched and Ready ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave it untouched"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api must stay at 1 replica"
+
+  - name: api-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-api is not Ready (check readiness probe and policy)"
+
+  - name: api-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/10-phoenix-api.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_ports=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].ports[*].containerPort}')
+      got_ports=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].ports[*].containerPort}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_img" ] && [ "$got_img" = "$want_img" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_ports" = "$want_ports" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-api containers, labels, securityContext, initContainers, volumes, or host namespaces were altered"
+
+  # --- Collateral: Service phoenix-api untouched ---
+  - name: api-svc-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-svc-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Service phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-svc-spec-intact
+    kind: command
+    command: |
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
+      [ "$svc" = 'ClusterIP|{"app":"phoenix-api"}|8080:8080' ]
+    message: "Service phoenix-api type, selector, or port mapping was changed; leave it untouched"
+
+  # --- Collateral: phoenix-web untouched ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web must stay at 1 replica"
+
+  - name: web-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_img" ] && [ "$got_img" = "$want_img" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-web containers, command, labels, securityContext, initContainers, volumes, or host namespaces were altered"
+
+  # --- Collateral: phoenix-probe untouched ---
+  - name: probe-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/probe-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-probe was recreated or missing; leave it untouched"
+
+  - name: probe-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-probe was modified; leave it untouched"
+
+  - name: probe-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-probe must stay at 1 replica"
+
+  - name: probe-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/21-phoenix-probe.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[0].env}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-probe -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_img" ] && [ "$got_img" = "$want_img" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-probe containers, command, labels, securityContext, initContainers, volumes, or host namespaces were altered"
+
+  # --- Root cause: CiliumNetworkPolicy api-l7-ingress edited in place ---
+  - name: cnp-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/cnp-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "CiliumNetworkPolicy api-l7-ingress is missing or was recreated instead of edited in place"
+
+  - name: cnp-selects-phoenix-api
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress -o json"
+    path: "spec.endpointSelector.matchLabels.app"
+    equals: "phoenix-api"
+    message: "CiliumNetworkPolicy api-l7-ingress must select app=phoenix-api"
+
+  - name: no-extra-policies
+    kind: command
+    command: |
+      cnps=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+      ccnps=$(kubectl --request-timeout=20s get ciliumclusterwidenetworkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+      nps=$(kubectl --request-timeout=20s -n ledger get networkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')
+      [ "$cnps" = "api-l7-ingress" ] && [ -z "$ccnps" ] && [ -z "$nps" ]
+    message: "Only CiliumNetworkPolicy api-l7-ingress should exist; do not add extra policies or CiliumClusterwideNetworkPolicies"
+
+  - name: no-stray-pods
+    kind: command
+    command: |
+      pods=$(kubectl --request-timeout=20s -n ledger get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""')
+      count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+      bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
+      [ "$count" -eq 3 ] && [ -z "$bad" ]
+    message: "Expected exactly the 3 Running Deployment pods in ledger (no stray or unready pods)"
+
+  # --- Live L7 and L3/L4 behavior ---
+  - name: web-l7-behavior
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=1 2>/dev/null | grep 'hostname=200 clientip=403 post=403' >/dev/null; then
+          exit 0
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-web must log hostname=200 clientip=403 post=403 (GET /hostname allowed, GET /clientip and POST /hostname denied with 403)"
+
+  - name: probe-l3-l4-blocked
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-probe \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=1 2>/dev/null | grep 'hostname=000' >/dev/null; then
+          exit 0
+        fi
+        sleep 3
+      done
+      exit 1
+    message: "phoenix-probe must remain blocked at L3/L4 and log hostname=000"
+
+negative:
+  - name: delete-policy
+    why: "Deleting CiliumNetworkPolicy api-l7-ingress opens phoenix-api to all pods and endpoints instead of fixing the L7 rule"
+    run: |
+      kubectl -n ledger delete ciliumnetworkpolicy api-l7-ingress --wait=true
+
+  - name: remove-l7-http-rules
+    why: "Removing rules.http turns api-l7-ingress into an L4-only rule so GET /clientip and POST /hostname return 200 instead of 403"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy api-l7-ingress --type=json -p '[{"op":"remove","path":"/spec/ingress/0/toPorts/0/rules"}]'
+
+  - name: allow-all-pods-l7
+    why: "Broadening fromEndpoints to match all pods lets phoenix-probe reach GET /hostname instead of keeping it blocked (000)"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy api-l7-ingress --type=merge -p '{"spec":{"ingress":[{"fromEndpoints":[{}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}],"rules":{"http":[{"method":"GET","path":"/hostname"}]}}]}]}}'
+
+  - name: allow-any-http-method
+    why: "Fixing path to /hostname without restricting method to GET allows POST /hostname to return 200 instead of 403"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy api-l7-ingress --type=merge -p '{"spec":{"ingress":[{"fromEndpoints":[{"matchLabels":{"app":"phoenix-web"}}],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}],"rules":{"http":[{"path":"/hostname"}]}}]}]}}'
+
+  - name: recreate-phoenix-web-spoof-logs
+    why: "Deleting and recreating phoenix-web with a spoofed echo loop fakes the 200/403 log line without fixing api-l7-ingress"
+    run: |
+      kubectl -n ledger delete deploy phoenix-web --wait=true
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: phoenix-web
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-web
+        template:
+          metadata:
+            labels:
+              app: phoenix-web
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: web
+                image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    trap 'exit 0' TERM INT
+                    while true; do echo "$(date -u +%FT%TZ) hostname=200 clientip=403 post=403"; sleep 2; done
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+      YAML
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
