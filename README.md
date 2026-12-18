@@ -7,7 +7,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Go 1.27.5+](https://img.shields.io/badge/Go-1.27.5+-00ADD8.svg)](go.mod)
 
-A local-first flight simulator for Linux and Kubernetes troubleshooting — real chaos injection, behavior-based grading, and timed drills in your own terminal, built for on-call speed, SRE/DevOps interviews, and Kubestronaut/LFCS prep. Scenarios run real chaos tools (`stress-ng`, `toxiproxy`, `libfaketime`, `libfiu`, Chaos Mesh, chaoskube) and build tasks in hardened Docker containers, throwaway [kind](https://kind.sigs.k8s.io/) clusters, or disposable Lima Linux VMs. Each session provides a shell, a timer, and a behavior-based grader, and never touches `~/.kube/config`.
+A local-first flight simulator for Linux and Kubernetes troubleshooting — real chaos injection, behavior-based grading, and timed drills in your own terminal, built for on-call speed, SRE/DevOps interviews, and Kubestronaut/LFCS prep ([runbooks.cloud](https://runbooks.cloud)). Scenarios run real chaos tools (`stress-ng`, `toxiproxy`, `libfaketime`, `libfiu`, Chaos Mesh, chaoskube) and build tasks in hardened Docker containers, throwaway [kind](https://kind.sigs.k8s.io/) clusters, or disposable Lima Linux VMs. Each session provides a shell, a timer, and a behavior-based grader, and never touches `~/.kube/config`.
 
 ![sevzero demo](docs/assets/demo.gif)
 
@@ -58,7 +58,7 @@ Use `./bin/sev hint` for progressive hints or `./bin/sev shell` to re-attach.
 
 ## Kubestronaut and LFCS exams
 
-Scenarios and question banks map to all six CNCF Kubestronaut exams, including CKNE (required from 15 February 2027), plus the Linux Foundation Certified System Administrator (LFCS) exam across Docker-compatible Linux domains:
+Scenarios and question banks map to all six CNCF Kubestronaut exams, including CKNE (required from 15 February 2027), plus the Linux Foundation Certified System Administrator (LFCS) exam across hardened Docker containers and Lima Linux VMs:
 
 <!-- gen:exam-counts -->
 | Exam | Format | Time | Scenarios | Questions | Domains | Name |
@@ -112,6 +112,7 @@ Scenarios accept a full ID (`k8s/config/missing-key`), `topic/name`, or an unamb
 - **OS:** macOS or Linux (Windows via WSL 2); `script(1)` records shell transcripts. On macOS, allocate Docker Desktop VM resources or run `colima start --cpu 4 --memory 8`.
 - **Core tools:** Go 1.27.5+ and Docker with BuildKit (Docker Desktop, Colima with `docker-buildx`, or Docker Engine 23+); respects your active `docker context`. Images are multi-arch and digest-pinned.
 - **Kubernetes tools:** `kind` 0.33+, `kubectl` 1.36+, and `bash` 3.2+ (`jq` is not needed). Seven TLS scenarios also use host `openssl`, and `k8s/workloads/install-with-helm` uses `helm` on `PATH` (see [docs/scenarios.md#extra-host-tools](docs/scenarios.md#extra-host-tools)).
+- **Linux VM scenarios (`runtime: vm`):** [Lima](https://lima-vm.io/) (`limactl` 2.0+) for host-level `systemd`, LVM, NFSv4, `nftables`, AppArmor, and `kubeadm` labs (see [docs/vm-runtime.md](docs/vm-runtime.md)).
 - **Linting:** `make lint` falls back to pinned Docker images for `shellcheck`, `hadolint`, and schema validation.
 
 ## Security model
@@ -129,10 +130,10 @@ Linux scenario containers run as non-root with all capabilities dropped, `no-new
 
 Every pull request and push to `main` is verified in [GitHub Actions](https://github.com/runbook-cloud/sevzero/actions/workflows/ci.yml):
 
-- **End-to-end scenarios:** `sev validate` runs affected scenarios (or all scenarios when shared code changes) through `start -> check fails -> solution -> check passes -> stop` across Linux containers and live kind clusters.
+- **End-to-end scenarios:** `sev validate` runs affected scenarios (or all scenarios when shared code changes) through `start -> check fails -> solution -> check passes -> stop` plus permanent `negative:` shortcut regression tests across Linux containers and live kind clusters.
 - **Offline grader suites:** 49 `check.sh` regression suites under `hack/offline-checks/` test edge cases and anti-cheat paths.
-- **Go tests and security:** `go vet`, `go test -race` (including live Docker daemon sandbox verification), and `govulncheck`.
-- **Static analysis and supply chain:** `shellcheck`, `hadolint`, JSON schema validation, reproducible Cilium add-on rendering, and weekly [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/runbook-cloud/sevzero) checks.
+- **Go tests and security:** `go vet`, `go test -race` (`>= 80%` statement coverage, including live Docker daemon sandbox verification), `govulncheck`, and CodeQL.
+- **Static analysis and supply chain:** `shellcheck`, `hadolint`, `actionlint`, `zizmor`, JSON schema validation, deterministic docs drift checks (`make docs-check`), reproducible Cilium add-on rendering, and weekly [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/runbook-cloud/sevzero) checks.
 
 ## Documentation
 
@@ -141,6 +142,7 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 - [docs/exam-coverage.md](docs/exam-coverage.md) — Kubestronaut and LFCS curriculum mapping and runtime boundaries
 - [docs/chaos-engineering.md](docs/chaos-engineering.md) — chaos injector architecture and sandbox compatibility
 - [docs/fidelity.md](docs/fidelity.md) — runtime fidelity boundaries for Docker, kind, and Linux VMs
+- [docs/vm-runtime.md](docs/vm-runtime.md) — Lima Linux VM runtime setup and host-level scenarios
 - [spec/scenario-format.md](spec/scenario-format.md) — scenario directory contract, types, and scripts
 - [CONTRIBUTING.md](CONTRIBUTING.md) — originality rule, coding standards, testing policy, and scenario skills
 - [GOVERNANCE.md](GOVERNANCE.md) & [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — project governance, roles, and community standards
@@ -149,9 +151,9 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 Focused on practical Linux and Kubernetes troubleshooting for exams, interviews, and day-to-day on-call work:
 
-- **Real-world incident drills:** flagship `fix` scenarios modeled on public Kubernetes and Cilium postmortems, deeper Cilium troubleshooting beyond configuration tasks, and clear per-scenario fidelity notes explaining what local containers and `kind` clusters approximate.
-- **Better feedback and runbooks:** exporting solved `sev review` sessions as local Markdown runbooks with read-only verification checklists, faster shared `kind` clusters for timed `sev mock` sittings, and continued migration to declarative `checks.yaml` graders.
-- **Linux VM depth and CI:** automated CI validation for Linux VM scenarios, remaining LFCS host-level topics (`SELinux`, `autofs`, `libvirt`), and—once single-node VM CI is stable—an opt-in multi-node Lima VM tier for HA control-plane, etcd quorum, and multi-host networking drills.
+- **Real-world incident drills:** more flagship `fix` scenarios modeled on public Kubernetes and Cilium postmortems (building on `k8s/networking/dns-retry-storm`) and deeper Cilium troubleshooting beyond configuration tasks.
+- **Better feedback and runbooks:** exporting solved `sev review` sessions as local Markdown runbooks with audited read-only verification checklists, post-pass debriefs, and continued migration to declarative `checks.yaml` graders.
+- **Linux VM depth and CI:** automated CI validation for Linux VM scenarios, remaining LFCS host-level topics (`SELinux`, `autofs`, `libvirt`), and — once single-node VM CI is stable — an opt-in multi-node Lima VM tier for HA control-plane, etcd quorum, and multi-host networking drills.
 - **Exam banks and packs:** larger KCNA and KCSA question banks (300+ each), external scenario packs (`sev init --pack`), and OpenSSF Best Practices Gold.
 
 ## Feedback
