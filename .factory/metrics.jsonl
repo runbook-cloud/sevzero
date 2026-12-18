@@ -91,3 +91,6 @@
 {"ts":"2026-12-18T04:00:00Z","event":"retro","prs_considered":[161,162],"lessons":3,"reviews":4,"escapes":4,"merges":1,"reverts":0}
 {"ts":"2026-12-18T13:40:10Z","event":"merge","pr":162}
 {"ts":"2026-12-18T13:44:13Z","event":"merge","pr":163}
+{"ts":"2026-12-18T00:00:00Z","event":"review","pr":168,"scenarios":["k8s/control-plane/telemetry-api-storm","k8s/networking/networkd-flushes-cilium-routes"],"shortcuts_tried":4,"novel_shortcuts":3,"escapes":2,"rule_violations":0,"outcome":"findings","per_scenario":[{"scenario":"k8s/control-plane/telemetry-api-storm","grader_type":"checks.yaml","shortcuts_tried":4,"escapes":2},{"scenario":"k8s/networking/networkd-flushes-cilium-routes","grader_type":"checks.yaml","shortcuts_tried":0,"escapes":0}]}
+{"ts":"2026-12-18T15:28:33Z","event":"merge","pr":166}
+{"ts":"2026-12-18T15:30:00Z","event":"retro","prs_considered":[166,168],"lessons":1,"reviews":1,"escapes":2,"merges":1,"reverts":0}
