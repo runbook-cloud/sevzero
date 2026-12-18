@@ -1,18 +1,25 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/runbook-cloud/sevzero/internal/grader"
 	"github.com/runbook-cloud/sevzero/internal/history"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 func newReviewCmd(a *app) *cobra.Command {
 	var (
-		tail int
-		raw  bool
+		tail          int
+		raw           bool
+		exportRunbook bool
+		outPath       string
+		force         bool
 	)
 	cmd := &cobra.Command{
 		Use:               "review [<session-id|scenario>]",
@@ -29,12 +36,32 @@ scenario name.
 By default ANSI escape sequences and script(1) carriage-return noise are
 stripped so the transcript reads cleanly. Pass --raw to omit the post-mortem
 summary header and print the original raw transcript bytes, or --tail N to
-show only the last N lines of the transcript.`,
+show only the last N lines of the transcript.
+
+Pass --export-runbook on a PASSED session to export a local Markdown runbook
+to stdout (or to --out <path>, refusing to overwrite existing files unless
+--force is set). sev never reads ~/.kube/config or executes exported commands.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if tail < 0 {
 				return fmt.Errorf("--tail must be >= 0 (got %d)", tail)
 			}
+			if !exportRunbook {
+				if outPath != "" {
+					return errors.New("--out requires --export-runbook")
+				}
+				if force {
+					return errors.New("--force requires --export-runbook")
+				}
+			} else {
+				if raw {
+					return errors.New("--export-runbook cannot be combined with --raw")
+				}
+				if tail > 0 {
+					return errors.New("--export-runbook cannot be combined with --tail")
+				}
+			}
+
 			ref := ""
 			if len(args) > 0 {
 				ref = args[0]
@@ -45,6 +72,59 @@ show only the last N lines of the transcript.`,
 			}
 
 			w := a.out
+			if exportRunbook {
+				records, err := a.store().Records()
+				if err != nil {
+					return err
+				}
+				outcome := history.SessionOutcome(sess, records)
+				if outcome != history.OutcomePassed {
+					return fmt.Errorf(
+						"runbook export requires a PASSED session (session %s is %s); run `sev check` until the scenario passes",
+						sess.ID,
+						outcome,
+					)
+				}
+				fullCleaned, err := history.LoadTranscript(sess, false, 0)
+				if err != nil {
+					return err
+				}
+				pm := history.BuildPostMortem(sess, records, fullCleaned, a.now())
+				spec, _ := a.findScenario(sess.ScenarioID)
+				var checks []history.VerificationCheck
+				if spec != nil && spec.HasFile(scenario.FileChecks) {
+					if suite, err := grader.Load(spec.Path(scenario.FileChecks)); err == nil {
+						for _, c := range suite.Checks {
+							if strings.TrimSpace(c.Command) != "" {
+								checks = append(checks, history.VerificationCheck{
+									Name:    c.Name,
+									Command: c.Command,
+								})
+							}
+						}
+					}
+				}
+				md, err := history.RenderRunbook(history.RunbookInput{
+					PostMortem:         pm,
+					Spec:               spec,
+					Track:              sess.Track,
+					CleanedTranscript:  fullCleaned,
+					VerificationChecks: checks,
+				})
+				if err != nil {
+					return err
+				}
+				if outPath == "" {
+					fmt.Fprint(w, md)
+					return nil
+				}
+				if err := writeRunbookFile(outPath, md, force); err != nil {
+					return err
+				}
+				fmt.Fprintf(w, "Wrote runbook to %s\n", outPath)
+				return nil
+			}
+
 			if raw {
 				transcript, err := history.LoadTranscript(sess, true, tail)
 				if err != nil {
@@ -96,5 +176,32 @@ show only the last N lines of the transcript.`,
 	}
 	cmd.Flags().IntVar(&tail, "tail", 0, "show only the last N lines of the transcript")
 	cmd.Flags().BoolVar(&raw, "raw", false, "print raw transcript bytes without the post-mortem summary or ANSI stripping")
+	cmd.Flags().BoolVar(&exportRunbook, "export-runbook", false, "export a local Markdown runbook from a passed session")
+	cmd.Flags().StringVar(&outPath, "out", "", "write exported Markdown runbook to a file instead of stdout")
+	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing --out file")
 	return cmd
+}
+
+func writeRunbookFile(path, content string, force bool) error {
+	flags := os.O_WRONLY | os.O_CREATE
+	if force {
+		flags |= os.O_TRUNC
+	} else {
+		flags |= os.O_EXCL
+	}
+	f, err := os.OpenFile(path, flags, 0o600)
+	if err != nil {
+		if !force && errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("refusing to overwrite existing file %q (pass --force to overwrite)", path)
+		}
+		return fmt.Errorf("write runbook %q: %w", path, err)
+	}
+	if _, err := f.WriteString(content); err != nil {
+		_ = f.Close()
+		return fmt.Errorf("write runbook %q: %w", path, err)
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("write runbook %q: %w", path, err)
+	}
+	return nil
 }
