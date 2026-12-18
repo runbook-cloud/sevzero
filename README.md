@@ -11,7 +11,7 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- <!-- gen:scenario-counts -->**169 scenarios** across 30 topics (`67` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- <!-- gen:scenario-counts -->**171 scenarios** across 30 topics (`69` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
 - <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
 - **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
@@ -65,11 +65,11 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 |---|---|---|---:|---:|---|---|
 | `kcna` | multiple-choice | 90m | 0 | 200 | 4/4 | Kubernetes and Cloud Native Associate |
 | `kcsa` | multiple-choice | 90m | 0 | 200 | 6/6 | Kubernetes and Cloud Native Security Associate |
-| `cka` | hands-on | 120m | 80 | 0 | 5/5 | Certified Kubernetes Administrator |
-| `ckad` | hands-on | 120m | 50 | 0 | 5/5 | Certified Kubernetes Application Developer |
-| `cks` | hands-on | 120m | 38 | 0 | 6/6 | Certified Kubernetes Security Specialist |
-| `ckne` | hands-on | 120m | 51 | 0 | 5/5 | Certified Kubernetes Network Engineer |
-| `lfcs` | hands-on | 120m | 39 | 0 | 5/5 | Linux Foundation Certified System Administrator |
+| `cka` | hands-on | 120m | 82 | 0 | 5/5 | Certified Kubernetes Administrator |
+| `ckad` | hands-on | 120m | 51 | 0 | 5/5 | Certified Kubernetes Application Developer |
+| `cks` | hands-on | 120m | 39 | 0 | 6/6 | Certified Kubernetes Security Specialist |
+| `ckne` | hands-on | 120m | 52 | 0 | 5/5 | Certified Kubernetes Network Engineer |
+| `lfcs` | hands-on | 120m | 40 | 0 | 5/5 | Linux Foundation Certified System Administrator |
 <!-- /gen -->
 
 - `sev exam <exam>` shows domain weights and progress.
@@ -92,7 +92,7 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 | `sev mock [<exam>\|interview] [--minutes N] [--questions N] [--short] [--warm] [--end]` | Start or inspect a timed exam sitting or mixed Linux + Kubernetes interview drill (`interview` defaults to 60 minutes). |
 | `sev mock next [--stop-previous] [--no-shell]` | Stop a passed mock session and start the next unpassed scenario. |
 | `sev history [--exam <exam>] [--failed] [--limit N] [--json]` | Show recent runs, pass rate, average solve time, and weakest exam domains. |
-| `sev review [<session-id\|scenario>] [--tail N] [--raw]` | Review a session's post-mortem summary (outcome, timing, hints, command count, top tools) and recorded shell transcript. |
+| `sev review [<session-id\|scenario>] [--tail N] [--raw] [--export-runbook [--out <path>] [--force]]` | Review a session's post-mortem summary and recorded shell transcript, or export a local Markdown runbook from a passed session. |
 | `sev init [--dir <path>] [--ref <tag\|branch>]` | Clone or update scenarios and quizzes into `~/.sevzero/repo`. |
 | `sev validate <scenario> \| --all \| --since <rev> [--list]` | Verify start -> fail -> solution -> pass -> stop. |
 | `sev doctor` | Check local prerequisites (scenarios, quizzes, Docker, kind, kubectl, host tools). |
