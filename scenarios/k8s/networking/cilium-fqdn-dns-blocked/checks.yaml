@@ -267,13 +267,13 @@ checks:
       $pod_lines
       EOT
       [ -n "$pod" ] || exit 1
-      for _ in $(seq 1 15); do
-        api_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://api.partner.internal:8080/hostname 2>/dev/null || echo 000)
-        vault_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://vault.partner.internal:8080/hostname 2>/dev/null || echo 000)
+      for _ in $(seq 1 5); do
+        api_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://api.partner.internal:8080/hostname 2>/dev/null || echo 000)
+        vault_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://vault.partner.internal:8080/hostname 2>/dev/null || echo 000)
         if [ "$api_code" = "200" ] && [ "$vault_code" = "000" ]; then
           exit 0
         fi
-        sleep 3
+        sleep 1
       done
       exit 1
     message: "live probes from phoenix-web must reach api.partner.internal (200) while vault.partner.internal stays blocked (000)"

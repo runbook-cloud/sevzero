@@ -283,14 +283,14 @@ checks:
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
-      for _ in $(seq 1 10); do
-        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
-        c=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/clientip 2>/dev/null || echo 000)
-        p=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 -X POST http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+      for _ in $(seq 1 5); do
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        c=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/clientip 2>/dev/null || echo 000)
+        p=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 -X POST http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
         if [ "$h" = "200" ] && [ "$c" = "403" ] && [ "$p" = "403" ]; then
           exit 0
         fi
-        sleep 3
+        sleep 1
       done
       exit 1
     message: "live probes from phoenix-web must receive 200 on GET /hostname and 403 on GET /clientip and POST /hostname"
@@ -302,12 +302,12 @@ checks:
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
-      for _ in $(seq 1 5); do
-        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+      for _ in $(seq 1 2); do
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
         if [ "$h" = "000" ]; then
           exit 0
         fi
-        sleep 2
+        sleep 1
       done
       exit 1
     message: "live probe from phoenix-probe must remain blocked at L3/L4 (HTTP 000)"
