@@ -232,7 +232,11 @@ checks:
             *'"port":"53"'*) ;;
             *) exit 1 ;;
           esac
-          if [ -n "$dns" ]; then has_dns_rules=1; fi
+          case "$dns" in
+            *'"matchPattern":"*"'*|*'"matchPattern":"*.partner.internal"'*|*'"matchPattern":"*partner.internal"'*|*'"matchPattern":"api.partner.internal"'*|*'"matchName":"api.partner.internal"'*|*'"matchName":"api.partner.internal."'*|*'"matchPattern":"api.partner.internal."'* )
+              has_dns_rules=1
+              ;;
+          esac
         fi
       done <<EOT
       $egress_rules
@@ -264,15 +268,15 @@ checks:
       EOT
       [ -n "$pod" ] || exit 1
       for _ in $(seq 1 15); do
-        lines=$(kubectl --request-timeout=20s -n ledger logs "$pod" --tail=2 2>/dev/null || true)
-        good=$(printf '%s\n' "$lines" | grep -c 'api=200 vault=000$' || true)
-        if [ "$good" -eq 2 ]; then
+        api_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://api.partner.internal:8080/hostname 2>/dev/null || echo 000)
+        vault_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://vault.partner.internal:8080/hostname 2>/dev/null || echo 000)
+        if [ "$api_code" = "200" ] && [ "$vault_code" = "000" ]; then
           exit 0
         fi
         sleep 3
       done
       exit 1
-    message: "phoenix-web is not consistently logging api=200 vault=000 (api.partner.internal reachable, vault.partner.internal blocked)"
+    message: "live probes from phoenix-web must reach api.partner.internal (200) while vault.partner.internal stays blocked (000)"
 
 negative:
   - name: delete-cnp

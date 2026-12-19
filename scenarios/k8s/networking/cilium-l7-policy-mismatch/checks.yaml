@@ -275,7 +275,7 @@ checks:
       [ "$count" -eq 3 ] && [ -z "$bad" ]
     message: "Expected exactly the 3 Running Deployment pods in ledger (no stray or unready pods)"
 
-  # --- Live L7 and L3/L4 behavior ---
+  # --- Live L7 and L3/L4 behavior (direct probes from real pods; unforgeable via /proc/1/fd/1) ---
   - name: web-l7-behavior
     kind: command
     command: |
@@ -284,13 +284,16 @@ checks:
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
       for _ in $(seq 1 10); do
-        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=1 2>/dev/null | grep 'hostname=200 clientip=403 post=403' >/dev/null; then
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        c=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/clientip 2>/dev/null || echo 000)
+        p=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 -X POST http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        if [ "$h" = "200" ] && [ "$c" = "403" ] && [ "$p" = "403" ]; then
           exit 0
         fi
         sleep 3
       done
       exit 1
-    message: "phoenix-web must log hostname=200 clientip=403 post=403 (GET /hostname allowed, GET /clientip and POST /hostname denied with 403)"
+    message: "live probes from phoenix-web must receive 200 on GET /hostname and 403 on GET /clientip and POST /hostname"
 
   - name: probe-l3-l4-blocked
     kind: command
@@ -299,14 +302,15 @@ checks:
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
-      for _ in $(seq 1 10); do
-        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=1 2>/dev/null | grep 'hostname=000' >/dev/null; then
+      for _ in $(seq 1 5); do
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        if [ "$h" = "000" ]; then
           exit 0
         fi
-        sleep 3
+        sleep 2
       done
       exit 1
-    message: "phoenix-probe must remain blocked at L3/L4 and log hostname=000"
+    message: "live probe from phoenix-probe must remain blocked at L3/L4 (HTTP 000)"
 
 negative:
   - name: delete-policy
