@@ -284,9 +284,9 @@ checks:
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
       for _ in $(seq 1 5); do
-        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
-        c=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/clientip 2>/dev/null || echo 000)
-        p=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 -X POST http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
+        c=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/clientip 2>/dev/null || true)
+        p=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 -X POST http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
         if [ "$h" = "200" ] && [ "$c" = "403" ] && [ "$p" = "403" ]; then
           exit 0
         fi
@@ -303,7 +303,7 @@ checks:
         | awk -F'|' '$2 == "" && $3 == "Running" && $4 == "ReplicaSet" {print $1; exit}')
       [ -n "$pod" ] || exit 1
       for _ in $(seq 1 2); do
-        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || echo 000)
+        h=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
         if [ "$h" = "000" ]; then
           exit 0
         fi
