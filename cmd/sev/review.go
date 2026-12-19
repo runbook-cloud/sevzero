@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -115,7 +116,9 @@ to stdout (or to --out <path>, refusing to overwrite existing files unless
 					return err
 				}
 				if outPath == "" {
-					fmt.Fprint(w, md)
+					if _, err := fmt.Fprint(w, md); err != nil {
+						return fmt.Errorf("write runbook: %w", err)
+					}
 					return nil
 				}
 				if err := writeRunbookFile(outPath, md, force); err != nil {
@@ -183,6 +186,9 @@ to stdout (or to --out <path>, refusing to overwrite existing files unless
 }
 
 func writeRunbookFile(path, content string, force bool) error {
+	if err := rejectKubeconfigOutPath(path); err != nil {
+		return err
+	}
 	flags := os.O_WRONLY | os.O_CREATE
 	if force {
 		flags |= os.O_TRUNC
@@ -204,4 +210,36 @@ func writeRunbookFile(path, content string, force bool) error {
 		return fmt.Errorf("write runbook %q: %w", path, err)
 	}
 	return nil
+}
+
+// rejectKubeconfigOutPath refuses to write an exported runbook to ~/.kube/config
+// (including through symlinks), preserving the invariant that sev never writes
+// to the user's kubeconfig.
+func rejectKubeconfigOutPath(path string) error {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	kubeconfig := filepath.Clean(filepath.Join(home, ".kube", "config"))
+	resolvedKube := resolveTargetPath(kubeconfig)
+	target := resolveTargetPath(path)
+	if target == kubeconfig || target == resolvedKube {
+		return fmt.Errorf("refusing to write runbook to %q (sev never writes to ~/.kube/config)", path)
+	}
+	return nil
+}
+
+func resolveTargetPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		return filepath.Clean(real)
+	}
+	dir, base := filepath.Split(abs)
+	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
+		return filepath.Clean(filepath.Join(realDir, base))
+	}
+	return filepath.Clean(abs)
 }

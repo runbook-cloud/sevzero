@@ -211,4 +211,34 @@ checks:
 			t.Errorf("--force did not overwrite file:\n%s", string(afterForce))
 		}
 	})
+
+	t.Run("refuses writing to ~/.kube/config even via symlink or --force", func(t *testing.T) {
+		fakeHome := t.TempDir()
+		t.Setenv("HOME", fakeHome)
+		kubeDir := filepath.Join(fakeHome, ".kube")
+		if err := os.MkdirAll(kubeDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		kubeCfg := filepath.Join(kubeDir, "config")
+		if err := os.WriteFile(kubeCfg, []byte("original-kubeconfig"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		linkPath := filepath.Join(t.TempDir(), "out.md")
+		if err := os.Symlink(kubeCfg, linkPath); err != nil {
+			t.Fatal(err)
+		}
+		for _, target := range []string{kubeCfg, linkPath} {
+			_, err := runCmd("--export-runbook", "--out", target, "--force")
+			if err == nil || !strings.Contains(err.Error(), "~/.kube/config") {
+				t.Fatalf("expected kubeconfig refusal for %q, got %v", target, err)
+			}
+		}
+		gotCfg, err := os.ReadFile(kubeCfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(gotCfg) != "original-kubeconfig" {
+			t.Fatalf("kubeconfig was modified: got %q", string(gotCfg))
+		}
+	})
 }

@@ -75,12 +75,13 @@ func RenderRunbook(in RunbookInput) (string, error) {
 
 	b.WriteString("\n## Investigation commands you ran\n\n")
 	if len(investigation) > 0 {
-		b.WriteString("```bash\n")
+		fence := markdownCodeFence(investigation)
+		b.WriteString(fence + "bash\n")
 		for _, c := range investigation {
 			b.WriteString(c)
 			b.WriteByte('\n')
 		}
-		b.WriteString("```\n")
+		b.WriteString(fence + "\n")
 	} else {
 		b.WriteString("_No simple read-only diagnostic commands were extracted from this session transcript._\n")
 	}
@@ -88,12 +89,13 @@ func RenderRunbook(in RunbookInput) (string, error) {
 	b.WriteString("\n## Changes you made (review before use)\n\n")
 	b.WriteString("Operator notes recorded during your sandbox session. Review and adapt every command before running outside a sandbox.\n\n")
 	if len(changes) > 0 {
-		b.WriteString("```bash\n")
+		fence := markdownCodeFence(changes)
+		b.WriteString(fence + "bash\n")
 		for _, c := range changes {
 			b.WriteString(c)
 			b.WriteByte('\n')
 		}
-		b.WriteString("```\n")
+		b.WriteString(fence + "\n")
 	} else {
 		b.WriteString("_No additional session commands were recorded._\n")
 	}
@@ -235,10 +237,28 @@ func IsReadOnlyCommand(raw string) bool {
 }
 
 func containsShellMeta(s string) bool {
-	if strings.ContainsAny(s, "|;&><`\n\r\x00") {
-		return true
+	return strings.ContainsAny(s, "|;&><$`\n\r\x00")
+}
+
+// markdownCodeFence returns a backtick fence strictly longer than any backtick
+// run present in lines (minimum three backticks) so recorded commands cannot
+// prematurely close the fenced block.
+func markdownCodeFence(lines []string) string {
+	maxRun := 2
+	for _, line := range lines {
+		run := 0
+		for _, r := range line {
+			if r == '`' {
+				run++
+				if run > maxRun {
+					maxRun = run
+				}
+			} else {
+				run = 0
+			}
+		}
 	}
-	return strings.Contains(s, "$(")
+	return strings.Repeat("`", maxRun+1)
 }
 
 var errInvalidSimpleCommand = errors.New("invalid simple command")
@@ -553,6 +573,7 @@ var journalctlForbiddenFlags = []string{
 	"--sync",
 	"--setup-keys",
 	"--update-catalog",
+	"--cursor-file",
 }
 
 func isReadOnlyJournalctl(args []string) bool {
@@ -571,10 +592,17 @@ func isReadOnlySS(args []string) bool {
 		if a == "--" {
 			break
 		}
-		if a == "--kill" || strings.HasPrefix(a, "--kill=") {
-			return false
+		if strings.HasPrefix(a, "--") {
+			flag := strings.TrimPrefix(a, "--")
+			if idx := strings.IndexByte(flag, '='); idx >= 0 {
+				flag = flag[:idx]
+			}
+			if len(flag) > 0 && strings.HasPrefix("kill", flag) {
+				return false
+			}
+			continue
 		}
-		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.ContainsRune(a[1:], 'K') {
+		if strings.HasPrefix(a, "-") && strings.ContainsRune(a[1:], 'K') {
 			return false
 		}
 	}

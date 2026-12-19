@@ -355,4 +355,36 @@ func TestRenderRunbookGatingAndOutput(t *testing.T) {
 			t.Errorf("fallback runbook included unexpected sections:\n%s", md)
 		}
 	})
+
+	t.Run("rejects shell expansion, journalctl cursor-file, ss --kill prefixes, and escapes backtick fences", func(t *testing.T) {
+		for _, bad := range []string{
+			"ss ${FLAGS:--K} dst 10.0.0.1",
+			"ss --ki dst 10.0.0.1",
+			"ss --k dst 10.0.0.1",
+			"ss --kil dst 10.0.0.1",
+			"journalctl --cursor-file=/tmp/cursor -n 1 --no-pager",
+			"journalctl --cursor-file /tmp/cursor -n 1",
+			"kubectl get pods $EXTRA_ARGS",
+		} {
+			if IsReadOnlyCommand(bad) {
+				t.Errorf("IsReadOnlyCommand(%q) = true, want false", bad)
+			}
+		}
+
+		md, err := RenderRunbook(RunbookInput{
+			PostMortem: PostMortem{
+				SessionID:  "s-fence",
+				ScenarioID: "linux/process/fence",
+				Outcome:    OutcomePassed,
+			},
+			Track:             scenario.TrackLinux,
+			CleanedTranscript: "sev@host:~$ echo ```\n",
+		})
+		if err != nil {
+			t.Fatalf("RenderRunbook failed: %v", err)
+		}
+		if !strings.Contains(md, "````bash\necho ```\n````\n") {
+			t.Errorf("expected 4-backtick fence around command containing triple backticks, got:\n%s", md)
+		}
+	})
 }
