@@ -1,0 +1,39 @@
+spec_version: 1
+id: k8s/networking/cilium-fqdn-dns-blocked
+title: Cilium FQDN egress blocked without DNS visibility
+description: |
+  On-call alert: phoenix-web in namespace ledger cannot reach its partner API
+  at api.partner.internal on TCP port 8080. Every few seconds phoenix-web logs
+  the HTTP status codes for two calls (api and vault; 000 means no answer), and
+  both are currently returning 000 even though DNS resolution against CoreDNS
+  succeeds.
+
+  This cluster uses Cilium as its CNI, and CiliumNetworkPolicy web-fqdn-egress
+  in namespace ledger already allows port 53 to kube-dns and toFQDNs egress to
+  api.partner.internal on TCP port 8080.
+
+  Restore phoenix-web connectivity to api.partner.internal:8080 while keeping
+  vault.partner.internal:8080 blocked:
+  - Edit CiliumNetworkPolicy web-fqdn-egress in place so Cilium learns the IP
+    addresses resolved for api.partner.internal and enforces the FQDN rule.
+  - Keep egress strictly scoped: allow only DNS to kube-dns in kube-system
+    and TCP port 8080 to api.partner.internal via toFQDNs (do not delete the
+    policy, add extra policies, or open CIDRs/entities/wildcards that expose
+    vault.partner.internal).
+  - Leave all Deployments (phoenix-web, wren-partner), CoreDNS, and Cilium
+    untouched.
+track: k8s
+topic: networking
+level: intermediate
+time_limit: 20m
+type: fix
+hints:
+  - "Inspect phoenix-web logs in ledger and CiliumNetworkPolicy web-fqdn-egress (kubectl -n ledger get cnp web-fqdn-egress -o yaml). You can also observe policy drops with Hubble: kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --namespace ledger --last 20."
+  - "DNS queries from phoenix-web to kube-dns succeed, yet HTTP calls to api.partner.internal are dropped by policy. Cilium toFQDNs rules only populate domain-to-IP mappings when the port-53 egress rule enables Cilium's L7 DNS proxy via toPorts[].rules.dns."
+  - "Edit CiliumNetworkPolicy web-fqdn-egress in place and add rules.dns (for example matchPattern: \"*\") under the port-53 toPorts entry targeting kube-dns in kube-system, leaving the toFQDNs rule for api.partner.internal on TCP 8080 intact."
+exams:
+  - ckne/network-security-and-policy
+  - cka/troubleshooting
+  - cka/servicing-and-networking
+fidelity: simulated
+fidelity_note: "External partner FQDNs (api.partner.internal, vault.partner.internal) resolve via CoreDNS to RFC 5737 addresses routed on the node to wren-partner."

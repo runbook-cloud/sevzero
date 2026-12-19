@@ -1,0 +1,36 @@
+spec_version: 1
+id: k8s/networking/cilium-l7-policy-mismatch
+title: Cilium L7 policy denies phoenix-web
+description: |
+  In namespace ledger, phoenix-api serves HTTP on TCP port 8080 behind
+  Service phoenix-api. After a recent policy change, phoenix-web started
+  receiving HTTP 403 responses on every request to phoenix-api, while
+  phoenix-probe receives no connection at all (000).
+
+  phoenix-web polls GET /hostname, GET /clientip, and POST /hostname every
+  two seconds and logs the HTTP status codes (000 means no response).
+  phoenix-probe polls GET /hostname on the same schedule.
+
+  This cluster uses Cilium with Hubble enabled. You can inspect live
+  verdicts from the agent pod:
+  kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --namespace ledger
+
+  Repair CiliumNetworkPolicy api-l7-ingress in ledger in place so that
+  phoenix-web (app=phoenix-web) gets 200 on GET /hostname while GET
+  /clientip and POST /hostname stay 403, phoenix-probe stays blocked
+  (000), and phoenix-api stays Ready. Do not delete or recreate
+  api-l7-ingress, do not add extra policies, and leave all Deployments,
+  the Service, their security contexts, and Cilium untouched.
+track: k8s
+topic: networking
+level: intermediate
+time_limit: 20m
+type: fix
+hints:
+  - "Check kubectl -n ledger logs deploy/phoenix-web --tail=5 and inspect live L7 verdicts with kubectl -n kube-system exec ds/cilium -c cilium-agent -- hubble observe --namespace ledger --last 20."
+  - "Inspect kubectl -n ledger get ciliumnetworkpolicy api-l7-ingress -o yaml and compare spec.ingress[].toPorts[].rules.http with the HTTP method and path phoenix-web requests."
+  - "Edit CiliumNetworkPolicy api-l7-ingress in place so rules.http allows only method: GET and path: /hostname for app=phoenix-web on TCP port 8080, keeping endpointSelector and fromEndpoints intact."
+exams:
+  - ckne/network-security-and-policy
+  - ckne/observability
+  - cka/troubleshooting

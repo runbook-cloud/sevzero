@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-171 scenarios across 30 topics:
+173 scenarios across 30 topics:
 
-- **69 `fix`** — diagnose and repair a broken environment.
+- **71 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 171 scenarios
+## All 173 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
@@ -68,6 +68,8 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/broken-ingress-route` | fix | intermediate | 15m | kind | Fix a broken Ingress backend route | |
 | `k8s/networking/build-readiness-gate` | task | beginner | 15m | kind | Gate Service traffic with an HTTP readiness probe | |
 | `k8s/networking/chaos-http-abort` | fix | intermediate | 25m | kind | HTTP 503 aborts on phoenix-gateway | |
+| `k8s/networking/cilium-fqdn-dns-blocked` | fix | intermediate | 20m | kind | Cilium FQDN egress blocked without DNS visibility | [simulated](fidelity.md) |
+| `k8s/networking/cilium-l7-policy-mismatch` | fix | intermediate | 20m | kind | Cilium L7 policy denies phoenix-web | |
 | `k8s/networking/clusterset-discovery` | task | intermediate | 12m | kind | Cross-cluster service discovery with MCS | |
 | `k8s/networking/clusterwide-policy-tier` | task | intermediate | 15m | kind | Cluster-wide policy above tenants | |
 | `k8s/networking/default-deny-dns` | fix | intermediate | 20m | kind | Locked down and lost | |
