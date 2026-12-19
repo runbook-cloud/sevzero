@@ -11,9 +11,9 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- <!-- gen:scenario-counts -->**171 scenarios** across 30 topics (`69` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
-- <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
-- **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
+- **Catalog:** <!-- gen:scenario-counts -->**173 scenarios** across 30 topics (`71` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- **Quizzes:** <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
+- **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
 `sevzero` is an independent project and is not affiliated with or endorsed by the CNCF or the Linux Foundation; Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are trademarks of the Linux Foundation.
 
@@ -65,11 +65,11 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 |---|---|---|---:|---:|---|---|
 | `kcna` | multiple-choice | 90m | 0 | 200 | 4/4 | Kubernetes and Cloud Native Associate |
 | `kcsa` | multiple-choice | 90m | 0 | 200 | 6/6 | Kubernetes and Cloud Native Security Associate |
-| `cka` | hands-on | 120m | 82 | 0 | 5/5 | Certified Kubernetes Administrator |
-| `ckad` | hands-on | 120m | 50 | 0 | 5/5 | Certified Kubernetes Application Developer |
-| `cks` | hands-on | 120m | 38 | 0 | 6/6 | Certified Kubernetes Security Specialist |
-| `ckne` | hands-on | 120m | 53 | 0 | 5/5 | Certified Kubernetes Network Engineer |
-| `lfcs` | hands-on | 120m | 39 | 0 | 5/5 | Linux Foundation Certified System Administrator |
+| `cka` | hands-on | 120m | 84 | 0 | 5/5 | Certified Kubernetes Administrator |
+| `ckad` | hands-on | 120m | 51 | 0 | 5/5 | Certified Kubernetes Application Developer |
+| `cks` | hands-on | 120m | 39 | 0 | 6/6 | Certified Kubernetes Security Specialist |
+| `ckne` | hands-on | 120m | 54 | 0 | 5/5 | Certified Kubernetes Network Engineer |
+| `lfcs` | hands-on | 120m | 40 | 0 | 5/5 | Linux Foundation Certified System Administrator |
 <!-- /gen -->
 
 - `sev exam <exam>` shows domain weights and progress.

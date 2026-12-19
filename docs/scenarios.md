@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-171 scenarios across 30 topics:
+173 scenarios across 30 topics:
 
-- **69 `fix`** — diagnose and repair a broken environment.
+- **71 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 171 scenarios
+## All 173 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
