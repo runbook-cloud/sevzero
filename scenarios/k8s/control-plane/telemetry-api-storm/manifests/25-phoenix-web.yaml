@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix-web
+  namespace: ledger
+  labels:
+    app: phoenix-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: phoenix-web
+  template:
+    metadata:
+      labels:
+        app: phoenix-web
+    spec:
+      serviceAccountName: phoenix-web
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM INT
+              token=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+              ca=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              while true; do
+                d_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 \
+                  -A phoenix-web/1.0 \
+                  --cacert "$ca" \
+                  -H "Authorization: Bearer $token" \
+                  "https://kubernetes.default.svc/api/v1/namespaces/ledger/endpoints/phoenix-api" || true)
+                if [ "$d_code" = "200" ]; then
+                  a_code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 3 \
+                    "http://phoenix-api.ledger.svc.cluster.local:8080/hostname" || true)
+                else
+                  a_code=000
+                fi
+                if [ "$d_code" = "200" ] && [ "$a_code" = "200" ]; then
+                  echo "$(date -u +%FT%TZ) ok: discovery=200 api=200"
+                else
+                  echo "$(date -u +%FT%TZ) error: discovery=${d_code:-000} api=${a_code:-000}"
+                fi
+                sleep 2
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

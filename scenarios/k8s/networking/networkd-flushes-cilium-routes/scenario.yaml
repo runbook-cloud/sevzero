@@ -1,0 +1,50 @@
+spec_version: 1
+id: k8s/networking/networkd-flushes-cilium-routes
+title: systemd-networkd restart flushes CNI pod routes
+description: |
+  On-call alert: following a routine host network daemon reload on this node,
+  pod-to-service and host-to-pod traffic across namespace `ledger` has been
+  blackholed. `phoenix-web` can no longer reach `phoenix-api` over its ClusterIP
+  Service (`http://phoenix-api.ledger.svc.cluster.local:8080/hostname`), even
+  though all pods, Services, and Endpoints in Kubernetes still report healthy.
+
+  The node runs a CNI route reconciler (`wren-cni-routes.service`) alongside
+  `systemd-networkd`.
+
+  Investigate why host routing was cleared and restore durable pod connectivity:
+  - Identify and fix the persistent host network daemon misconfiguration so
+    that restarting `systemd-networkd` no longer wipes CNI-managed pod routing.
+  - Restore pod routing and confirm live traffic from `phoenix-web` to
+    `phoenix-api` recovers (`ok: api=200`) and survives a `systemd-networkd`
+    restart.
+  - Keep `systemd-networkd` active and enabled, leave
+    `/etc/systemd/network/50-cni0.network` and `wren-cni-routes.service`
+    intact, and do not modify, scale, or recreate `phoenix-api` or
+    `phoenix-web`.
+track: k8s
+topic: networking
+level: advanced
+time_limit: 25m
+type: fix
+runtime: vm
+vm:
+  cpus: 2
+  memory: 2GiB
+  disk: 10GiB
+privileges:
+  - root
+  - network
+hints:
+  - "Check `kubectl -n ledger logs deploy/phoenix-web --tail=5`, then inspect `ip rule show`, `ip route show table 200`, and `systemctl status systemd-networkd wren-cni-routes`."
+  - "Inspect the effective networkd configuration with `systemd-analyze cat-config systemd/networkd.conf`. When `ManageForeignRoutes=yes` or `ManageForeignRoutingPolicyRules=yes`, restarting `systemd-networkd` purges CNI-managed routes and policy rules."
+  - "Add a drop-in `/etc/systemd/networkd.conf.d/99-cni-foreign-routes.conf` with `[Network]`, `ManageForeignRoutes=no`, and `ManageForeignRoutingPolicyRules=no`, run `systemctl restart systemd-networkd`, then `systemctl restart wren-cni-routes`, and re-test `systemctl restart systemd-networkd`."
+exams:
+  - cka/troubleshooting
+  - ckne/core-infrastructure-and-cni
+  - lfcs/networking
+fidelity: approximated
+fidelity_note: "Single-node VM approximates multi-node Cilium eBPF routing using k3s, cni0, and a policy-routed CNI table flushed by real systemd-networkd."
+incident:
+  source_url: https://www.datadoghq.com/blog/engineering/2023-03-08-incident-deep-dive-platform-level-impact/
+  date: "2023-03-08"
+  summary: "A systemd-networkd restart with ManageForeignRoutes enabled flushed Cilium-managed pod routes and policy rules across nodes."

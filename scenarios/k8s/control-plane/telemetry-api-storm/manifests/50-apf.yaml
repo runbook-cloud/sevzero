@@ -1,0 +1,37 @@
+apiVersion: flowcontrol.apiserver.k8s.io/v1
+kind: PriorityLevelConfiguration
+metadata:
+  name: wren-shared-api
+spec:
+  type: Limited
+  limited:
+    nominalConcurrencyShares: 1
+    lendablePercent: 0
+    borrowingLimitPercent: 0
+    limitResponse:
+      type: Reject
+---
+apiVersion: flowcontrol.apiserver.k8s.io/v1
+kind: FlowSchema
+metadata:
+  name: wren-shared-api
+spec:
+  priorityLevelConfiguration:
+    name: wren-shared-api
+  matchingPrecedence: 500
+  rules:
+    - subjects:
+        - kind: ServiceAccount
+          serviceAccount:
+            name: wren-telemetry
+            namespace: wren
+        - kind: ServiceAccount
+          serviceAccount:
+            name: phoenix-web
+            namespace: ledger
+      resourceRules:
+        - verbs: ["*"]
+          apiGroups: ["*"]
+          resources: ["*"]
+          namespaces: ["*"]
+          clusterScope: true

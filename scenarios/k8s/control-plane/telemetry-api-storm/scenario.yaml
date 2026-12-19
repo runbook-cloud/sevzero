@@ -1,0 +1,42 @@
+spec_version: 1
+id: k8s/control-plane/telemetry-api-storm
+title: API server throttling under runaway telemetry storm
+description: |
+  On-call alert: service discovery is failing in namespace ledger.
+  phoenix-web is logging HTTP 429 errors when querying the Kubernetes API
+  for phoenix-api endpoints, stalling requests to phoenix-api. A newly rolled
+  out cluster telemetry DaemonSet (wren-telemetry in namespace wren) is also
+  logging API throttling errors.
+
+  Restore healthy API access for both ledger and wren:
+  - Stop the unthrottled API LIST storm from wren-telemetry by fixing its
+    configuration in place (a safe polling interval of 15-300s, concurrency
+    of 1-2, and watch-cache reads instead of quorum reads) and rolling out
+    the DaemonSet so the running pods apply the change.
+  - Isolate namespace ledger from wren-telemetry's API Priority and Fairness
+    pool while keeping wren-telemetry bounded in its dedicated limited
+    priority level (do not delete the priority objects or assign
+    wren-telemetry to exempt).
+  - Keep DaemonSet wren-telemetry running on every node with its original
+    image, command, and securityContext. Leave phoenix-api, phoenix-web,
+    and their Services and RBAC in namespace ledger untouched.
+track: k8s
+topic: control-plane
+level: advanced
+time_limit: 25m
+type: fix
+hints:
+  - "Check logs for deploy/phoenix-web in ledger and ds/wren-telemetry in wren. Both are receiving HTTP 429 Too Many Requests from the Kubernetes API server."
+  - "Inspect ConfigMap wren-telemetry-config in wren and check API Priority and Fairness objects (kubectl get flowschemas,prioritylevelconfigurations) for wren-shared-api. wren-telemetry fires high-concurrency quorum LISTs while sharing a 1-share Reject pool with ledger."
+  - "Patch ConfigMap wren-telemetry-config in wren with POLL_INTERVAL_SECONDS=15, CONCURRENCY=1, RESOURCE_VERSION=0 and rollout restart ds/wren-telemetry. Then edit FlowSchema wren-shared-api so its rules only match ServiceAccount wren-telemetry in wren, not ledger."
+exams:
+  - cka/troubleshooting
+  - cka/cluster-architecture-installation-and-configuration
+  - ckad/application-observability-and-maintenance
+  - cks/cluster-hardening
+fidelity: approximated
+fidelity_note: "Single-node kind reproduces API Priority and Fairness throttling and uncached LIST storms at small scale rather than multi-thousand-node fleet saturation."
+incident:
+  source_url: https://status.openai.com/incidents/ctrsv3lwd797
+  date: "2024-12-11"
+  summary: "Runaway telemetry DaemonSet overloaded the Kubernetes API server, causing throttling and stalled service discovery."
