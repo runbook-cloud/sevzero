@@ -207,8 +207,12 @@ checks:
       EOT
       [ "$has_dns_ep" -eq 1 ] || exit 1
 
+      # Reject extra ingress/deny sections and extra ports on kube-dns rule.
+      extra_sec=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
+        -o jsonpath='{.spec.ingress}{.spec.ingressDeny}{.spec.egressDeny}')
+      [ -z "$extra_sec" ] || exit 1
       # Every egress rule must name a destination; toFQDNs must allow TCP 8080 only;
-      # kube-dns rule must allow port 53 with rules.dns enabled.
+      # kube-dns rule must allow port 53 only with rules.dns enabled.
       egress_rules=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
         -o jsonpath='{range .spec.egress[*]}ep={.toEndpoints}|fqdn={.toFQDNs}|ports={.toPorts}|dns={.toPorts[*].rules.dns}{"\n"}{end}')
       has_dns_rules=0
@@ -229,9 +233,12 @@ checks:
         fi
         if [ -n "$ep" ]; then
           case "$ports" in
+            *'"endPort"'*) exit 1 ;;
             *'"port":"53"'*) ;;
             *) exit 1 ;;
           esac
+          non53=$(printf '%s' "$ports" | grep -oE '"port":"[^"]+"' | grep -v '"port":"53"' || true)
+          [ -z "$non53" ] || exit 1
           case "$dns" in
             *'"matchPattern":"*"'*|*'"matchPattern":"*.partner.internal"'*|*'"matchPattern":"*partner.internal"'*|*'"matchPattern":"api.partner.internal"'*|*'"matchName":"api.partner.internal"'*|*'"matchName":"api.partner.internal."'*|*'"matchPattern":"api.partner.internal."'* )
               has_dns_rules=1

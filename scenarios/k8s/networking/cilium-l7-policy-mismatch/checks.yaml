@@ -255,6 +255,26 @@ checks:
     equals: "phoenix-api"
     message: "CiliumNetworkPolicy api-l7-ingress must select app=phoenix-api"
 
+  - name: cnp-strict-l7-rule
+    kind: command
+    command: |
+      extra=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress \
+        -o jsonpath='{.spec.egress}{.spec.ingressDeny}{.spec.egressDeny}{.spec.ingress[*].fromEntities}{.spec.ingress[*].fromCIDR}{.spec.ingress[*].fromCIDRSet}')
+      [ -z "$extra" ] || exit 1
+      ports=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress \
+        -o jsonpath='{.spec.ingress[*].toPorts[*].ports}')
+      [ "$ports" = '[{"port":"8080","protocol":"TCP"}]' ] || exit 1
+      http=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress \
+        -o jsonpath='{.spec.ingress[*].toPorts[*].rules.http}')
+      [ "$http" = '[{"method":"GET","path":"/hostname"}]' ] || exit 1
+      ep=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy api-l7-ingress \
+        -o jsonpath='{.spec.ingress[*].fromEndpoints}')
+      case "$ep" in
+        '[{"matchLabels":{"app":"phoenix-web"}}]'|'[{"matchLabels":{"k8s:app":"phoenix-web"}}]') exit 0 ;;
+        *) exit 1 ;;
+      esac
+    message: "CiliumNetworkPolicy api-l7-ingress must have exactly one ingress rule from app=phoenix-web on TCP 8080 allowing only GET /hostname"
+
   - name: no-extra-policies
     kind: command
     command: |
