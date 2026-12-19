@@ -191,3 +191,25 @@ Declarative checks (`checks.yaml`)
   (`control-plane/telemetry-api-storm`, PR 168). A check that repairs an
   API-priority fault compares every FlowSchema and every (Cluster)RoleBinding
   with the set seeded by setup and fails any extra object.
+- **Seeded policy object emptied instead of fixed:** keep the real fix, then
+  edit the seeded FlowSchema so it still names the right subject but its
+  `resourceRules` match nothing, or raise its `matchingPrecedence` so a
+  catch-all schema takes the workload first, or narrow the shared schema's
+  rules; the workload leaves the throttled priority level and the symptom is
+  gone (`control-plane/telemetry-api-storm`, PR 168). Grade the effective
+  result: the schema's rules must still match what the workload calls, and
+  the workload's assigned priority level is read from the
+  `X-Kubernetes-PF-PriorityLevel-UID` response header or the schema's status,
+  not inferred from the subject.
+- **Exec-written caller log:** `kubectl exec` a `setsid` loop in the caller
+  that writes the expected line to `/proc/1/fd/1`, with the broken policy
+  untouched (`networking/cilium-l7-policy-mismatch`, PR 170). A log-based
+  verdict holds only when the check also requires the policy fix itself, or
+  the log is read for a value only the real data path produces (a
+  server-side per-request marker the caller cannot print).
+- **Unrelated allow-list entry:** add a `rules.dns` `matchName` for another
+  host so the "DNS visibility enabled" field check passes while the
+  workload's own name is still not matched
+  (`networking/cilium-fqdn-dns-blocked`, PR 170). Require the exact
+  `matchName`/`matchPattern` the workload resolves, and the real egress
+  result, not only that `rules.dns` exists.
