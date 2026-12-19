@@ -1,0 +1,99 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wren-telemetry
+  namespace: wren
+  labels:
+    app: wren-telemetry
+spec:
+  selector:
+    matchLabels:
+      app: wren-telemetry
+  template:
+    metadata:
+      labels:
+        app: wren-telemetry
+    spec:
+      serviceAccountName: wren-telemetry
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: telemetry
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          envFrom:
+            - configMapRef:
+                name: wren-telemetry-config
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'kill 0 2>/dev/null || true; exit 0' TERM INT
+              token=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+              ca=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              interval="${POLL_INTERVAL_SECONDS:-0}"
+              conc="${CONCURRENCY:-1}"
+              rv="${RESOURCE_VERSION:-}"
+              case "$interval" in ''|*[!0-9]*) interval=0 ;; esac
+              case "$conc" in ''|*[!0-9]*|0) conc=1 ;; esac
+              qs=""
+              if [ -n "$rv" ]; then
+                qs="?resourceVersion=${rv}"
+              fi
+              while true; do
+                batch="$conc"
+                if [ "$conc" -gt 2 ]; then
+                  batch=$((conc * 8))
+                fi
+                codes=$({
+                  i=0
+                  while [ "$i" -lt "$batch" ]; do
+                    i=$((i + 1))
+                    case $((i % 3)) in
+                      0) ep="pods" ;;
+                      1) ep="endpoints" ;;
+                      2) ep="events" ;;
+                    esac
+                    if [ "$i" -gt 1 ]; then
+                      printf 'next\n'
+                    fi
+                    printf 'url = "https://kubernetes.default.svc/api/v1/%s%s"\n' "$ep" "$qs"
+                    printf 'output = "/dev/null"\n'
+                    printf 'write-out = "%%{http_code}\\n"\n'
+                    printf 'header = "Authorization: Bearer %s"\n' "$token"
+                    printf 'user-agent = "wren-telemetry/1.0"\n'
+                    printf 'cacert = "%s"\n' "$ca"
+                    printf 'max-time = 5\n'
+                    printf 'silent\n'
+                  done
+                } | curl -Z --parallel-max "$conc" -K - 2>/dev/null || true)
+                throttled=$(printf '%s\n' "$codes" | grep -c '^429$' || true)
+                ok_cnt=$(printf '%s\n' "$codes" | grep -c '^200$' || true)
+                if [ "$throttled" -gt 0 ] || [ "$ok_cnt" -eq 0 ]; then
+                  echo "$(date -u +%FT%TZ) error: telemetry throttled=${throttled} ok=${ok_cnt} conc=${conc} rv=${rv:-quorum}"
+                else
+                  echo "$(date -u +%FT%TZ) ok: telemetry list=200 ok=${ok_cnt} conc=${conc} rv=${rv:-quorum} interval=${interval}s"
+                fi
+                if [ "$interval" -gt 0 ]; then
+                  sleep "$interval"
+                fi
+              done
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

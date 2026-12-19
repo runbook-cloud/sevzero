@@ -184,3 +184,10 @@ Declarative checks (`checks.yaml`)
   boundary (limit exactly the floor, request left starved) and see
   whether the check wants more than the symptom needs
   (`networking/dns-retry-storm`, PR 162).
+- **Side-door cluster policy next to the real fix:** apply the reference
+  fix and add a FlowSchema that sends the workload to the `exempt` priority
+  level, or a `cluster-admin` ClusterRoleBinding for an unrelated account,
+  because the check grades only the objects the fix touches
+  (`control-plane/telemetry-api-storm`, PR 168). A check that repairs an
+  API-priority fault compares every FlowSchema and every (Cluster)RoleBinding
+  with the set seeded by setup and fails any extra object.

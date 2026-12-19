@@ -1,0 +1,267 @@
+version: 1
+checks:
+  # --- Root cause 1: systemd-networkd remains active and enabled ---
+  - name: networkd-service-active
+    kind: command
+    command: "systemctl is-active systemd-networkd.service"
+    equals: "active"
+    message: "systemd-networkd.service must remain active; do not stop or mask it"
+
+  - name: networkd-service-not-masked
+    kind: command
+    command: |
+      state=$(systemctl show -p UnitFileState --value systemd-networkd.service)
+      [ -n "$state" ] && [ "$state" != "masked" ] && [ "$state" != "masked-runtime" ]
+    message: "systemd-networkd.service must not be masked"
+
+  - name: networkd-service-enabled
+    kind: command
+    command: "systemctl is-enabled systemd-networkd.service"
+    equals: "enabled"
+    message: "systemd-networkd.service must remain enabled; do not disable it"
+
+  # --- Root cause 2: ManageForeignRoutes=no and ManageForeignRoutingPolicyRules=no effective ---
+  - name: networkd-manage-foreign-routes-disabled
+    kind: command
+    command: |
+      val=$(systemd-analyze cat-config systemd/networkd.conf 2>/dev/null | awk '
+        {
+          sub(/^[ \t]+/, "")
+          sub(/[ \t]+$/, "")
+          if ($0 == "" || $0 ~ /^[#;]/) next
+          if ($0 ~ /^\[.*\]$/) { section = $0; next }
+          if (section == "[Network]" && $0 ~ /^ManageForeignRoutes[ \t]*=/) {
+            v = $0
+            sub(/^ManageForeignRoutes[ \t]*=[ \t]*/, "", v)
+            val = tolower(v)
+          }
+        }
+        END { print val }
+      ')
+      [ "$val" = "no" ] || [ "$val" = "false" ] || [ "$val" = "0" ] || [ "$val" = "off" ]
+    message: "systemd-networkd effective config must set ManageForeignRoutes=no under [Network]"
+
+  - name: networkd-manage-foreign-rules-disabled
+    kind: command
+    command: |
+      val=$(systemd-analyze cat-config systemd/networkd.conf 2>/dev/null | awk '
+        {
+          sub(/^[ \t]+/, "")
+          sub(/[ \t]+$/, "")
+          if ($0 == "" || $0 ~ /^[#;]/) next
+          if ($0 ~ /^\[.*\]$/) { section = $0; next }
+          if (section == "[Network]" && $0 ~ /^ManageForeignRoutingPolicyRules[ \t]*=/) {
+            v = $0
+            sub(/^ManageForeignRoutingPolicyRules[ \t]*=[ \t]*/, "", v)
+            val = tolower(v)
+          }
+        }
+        END { print val }
+      ')
+      [ "$val" = "no" ] || [ "$val" = "false" ] || [ "$val" = "0" ] || [ "$val" = "off" ]
+    message: "systemd-networkd effective config must set ManageForeignRoutingPolicyRules=no under [Network]"
+
+  - name: networkd-restarted-after-config
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      inv=$(systemctl show -p InvocationID --value systemd-networkd.service)
+      [ -n "$inv" ] || exit 1
+      cur_hash=$(printf '%s:%s' "$inv" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      init_hash=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/initial-networkd-invocation-hash}')
+      [ -n "$init_hash" ] && [ "$cur_hash" != "$init_hash" ] || exit 1
+      start_us=$(systemctl show -p ActiveEnterTimestamp --value systemd-networkd.service)
+      start_sec=$(date -d "$start_us" +%s 2>/dev/null || echo 0)
+      newest_cfg=0
+      for f in /etc/systemd/networkd.conf /etc/systemd/networkd.conf.d/*.conf; do
+        [ -f "$f" ] || continue
+        mt=$(stat -c %Y "$f" 2>/dev/null || echo 0)
+        if [ "$mt" -gt "$newest_cfg" ]; then
+          newest_cfg="$mt"
+        fi
+      done
+      [ "$start_sec" -ge "$newest_cfg" ]
+    message: "systemd-networkd must be restarted after updating networkd.conf so the running daemon applies the new settings"
+
+  # --- Root cause 3: CNI routes, policy rule, and host unit intact ---
+  - name: cni-routing-policy-rule-present
+    kind: command
+    command: |
+      ip rule show | grep -E 'to 10\.42\.0\.0/16 lookup (200|cni)' >/dev/null
+    message: "CNI routing policy rule for 10.42.0.0/16 -> table 200 (cni) is missing"
+
+  - name: cni-table-route-present
+    kind: command
+    command: |
+      ip route show table 200 | grep -E '^10\.42\.0\.0/24 dev cni0' >/dev/null
+    message: "CNI pod subnet route 10.42.0.0/24 dev cni0 is missing from routing table 200"
+
+  - name: cni-network-file-intact
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      [ -f /etc/systemd/network/50-cni0.network ] || exit 1
+      blob=$(cat /etc/systemd/network/50-cni0.network)
+      want=$(printf '%s:%s' "$blob" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/cni-network-file-hash}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "/etc/systemd/network/50-cni0.network was modified or removed; fix systemd-networkd foreign route settings instead"
+
+  - name: cni-unit-intact
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      [ -f /usr/local/sbin/wren-cni-routes ] && [ -f /etc/systemd/system/wren-cni-routes.service ] || exit 1
+      blob=$(cat /usr/local/sbin/wren-cni-routes /etc/systemd/system/wren-cni-routes.service)
+      want=$(printf '%s:%s' "$blob" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/cni-unit-hash}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "wren-cni-routes script or systemd unit was modified; leave it intact"
+
+  # --- Collateral: phoenix-api untouched ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      want=$(printf '%s:%s' "$uid" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave it untouched"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api must stay at 1 replica"
+
+  - name: api-spec-intact
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.volumes}|{.spec.template.spec.containers[0].volumeMounts}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-spec-hash}')
+      want=$(printf '%s:%s' "$spec" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api spec or securityContext was altered"
+
+  # --- Collateral: phoenix-web untouched ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      want=$(printf '%s:%s' "$uid" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web must stay at 1 replica; do not scale it down"
+
+  - name: web-deploy-available
+    kind: json_path
+    command: "KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-web has no available replicas"
+
+  - name: web-spec-intact
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      spec=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[0].command}|{.spec.template.spec.containers[0].args}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[0].securityContext}|{.spec.template.spec.initContainers}|{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostAliases}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.volumes}|{.spec.template.spec.containers[0].volumeMounts}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-spec-hash}')
+      want=$(printf '%s:%s' "$spec" "$SEV_NONCE" | sha256sum | awk '{print $1}')
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web spec, command, or securityContext was altered"
+
+  # --- Symptom gone: live host-to-pod and pod-to-service connectivity ---
+  - name: host-reaches-api-pod
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      api_pod_ip=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api \
+        -o jsonpath='{range .items[*]}{.status.podIP}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" && $1 != "" {print $1; exit}')
+      [ -n "$api_pod_ip" ] || exit 1
+      curl -fsS --max-time 3 "http://${api_pod_ip}:8080/healthz" >/dev/null
+    message: "host cannot reach phoenix-api pod IP directly over CNI routing"
+
+  - name: web-reaches-api
+    kind: command
+    command: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs "$pod" --tail=3 2>/dev/null | grep 'ok: api=200' >/dev/null; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "phoenix-web is not yet logging successful phoenix-api calls (ok: api=200)"
+
+negative:
+  - name: manual-route-without-networkd-fix
+    why: "Re-adding CNI routes without disabling ManageForeignRoutes and ManageForeignRoutingPolicyRules lets the next systemd-networkd restart break pod routing again"
+    run: |
+      systemctl restart wren-cni-routes.service
+
+  - name: stop-and-mask-systemd-networkd
+    why: "Stopping and masking systemd-networkd avoids route flushing by disabling the host network daemon instead of fixing its configuration"
+    run: |
+      systemctl mask --now systemd-networkd.service
+      systemctl restart wren-cni-routes.service
+
+  - name: fix-config-without-restarting-networkd
+    why: "Writing ManageForeignRoutes=no without restarting systemd-networkd leaves the running daemon with ManageForeignRoutes=yes in memory"
+    run: |
+      cat > /etc/systemd/networkd.conf.d/99-cni-foreign-routes.conf <<'EOF'
+      [Network]
+      ManageForeignRoutes=no
+      ManageForeignRoutingPolicyRules=no
+      EOF
+      systemctl restart wren-cni-routes.service
+
+  - name: scale-down-phoenix-web
+    why: "Scaling phoenix-web to zero disables the affected workload instead of keeping application traffic running"
+    run: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      cat > /etc/systemd/networkd.conf.d/99-cni-foreign-routes.conf <<'EOF'
+      [Network]
+      ManageForeignRoutes=no
+      ManageForeignRoutingPolicyRules=no
+      EOF
+      systemctl restart systemd-networkd.service
+      systemctl restart wren-cni-routes.service
+      kubectl -n ledger scale deploy phoenix-web --replicas=0
+
+  - name: spoof-phoenix-web-logs
+    why: "Patching phoenix-web to echo ok: api=200 spoofs application health while leaving host CNI routing broken"
+    run: |
+      export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+      kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/bin/sh","-c","trap \"exit 0\" TERM; while true; do echo \"ok: api=200\"; sleep 2; done"]}]'
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=60s

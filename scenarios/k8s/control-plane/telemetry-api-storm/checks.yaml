@@ -1,0 +1,329 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-api untouched ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave it untouched"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api must stay at 1 replica"
+
+  # --- Collateral: phoenix-web untouched ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web must stay at 1 replica"
+
+  - name: web-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-web has no available replicas"
+
+  # --- Collateral: namespace wren & DaemonSet wren-telemetry intact ---
+  - name: wren-ns-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s get ns wren -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/wren-ns-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Namespace wren was deleted or recreated; keep it intact"
+
+  - name: telemetry-ds-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/telemetry-ds-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "DaemonSet wren-telemetry was deleted or recreated; keep it running in place"
+
+  - name: telemetry-ds-ready
+    kind: command
+    command: |
+      line=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry \
+        -o jsonpath='{.status.desiredNumberScheduled}|{.status.numberReady}|{.status.updatedNumberScheduled}')
+      IFS='|' read -r desired ready updated <<EOT
+      $line
+      EOT
+      [ -n "$desired" ] && [ "$desired" -ge 1 ] \
+        && [ "$ready" = "$desired" ] \
+        && [ "$updated" = "$desired" ]
+    message: "DaemonSet wren-telemetry must have all desired pods updated and Ready"
+
+  - name: telemetry-image-unchanged
+    kind: command
+    command: |
+      want=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[*].image}')
+      [ -n "$want" ] && [ "$got" = "$want" ]
+    message: "DaemonSet wren-telemetry container image was changed"
+
+  - name: telemetry-command-unchanged
+    kind: command
+    command: |
+      want_names=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_cmd=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_args=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_env=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[0].env}')
+      got_env=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].env}')
+      want_envfrom=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[0].envFrom}')
+      got_envfrom=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].envFrom}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_envfrom" = "$want_envfrom" ]
+    message: "DaemonSet wren-telemetry containers, command, args, env, or envFrom were altered; configure it via ConfigMap wren-telemetry-config instead"
+
+  - name: telemetry-security-context-intact
+    kind: command
+    command: |
+      want_pod_sc=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/40-wren-telemetry.yaml" -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      vols=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.volumes}')
+      mounts=$(kubectl --request-timeout=20s -n wren get ds wren-telemetry -o jsonpath='{.spec.template.spec.containers[0].volumeMounts}')
+      [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ] \
+        && [ -z "$vols" ] \
+        && [ -z "$mounts" ]
+    message: "DaemonSet wren-telemetry securityContext, initContainers, host namespaces, or volumes were altered"
+
+  # --- Root cause 1: wren-telemetry throttled via ConfigMap and rolled out ---
+  - name: telemetry-cm-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n wren get cm wren-telemetry-config -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/telemetry-cm-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "ConfigMap wren-telemetry-config was deleted or recreated; edit it in place"
+
+  - name: telemetry-config-throttled
+    kind: command
+    command: |
+      interval=$(kubectl --request-timeout=20s -n wren get cm wren-telemetry-config -o jsonpath='{.data.POLL_INTERVAL_SECONDS}')
+      conc=$(kubectl --request-timeout=20s -n wren get cm wren-telemetry-config -o jsonpath='{.data.CONCURRENCY}')
+      rv=$(kubectl --request-timeout=20s -n wren get cm wren-telemetry-config -o jsonpath='{.data.RESOURCE_VERSION}')
+      case "$interval" in ''|*[!0-9]*) exit 1 ;; esac
+      case "$conc" in ''|*[!0-9]*) exit 1 ;; esac
+      [ "$interval" -ge 15 ] && [ "$interval" -le 300 ] \
+        && [ "$conc" -ge 1 ] && [ "$conc" -le 2 ] \
+        && [ "$rv" = "0" ]
+    message: "ConfigMap wren-telemetry-config must set POLL_INTERVAL_SECONDS (15-300), CONCURRENCY (1-2), and RESOURCE_VERSION=0"
+
+  - name: telemetry-pod-env-effective
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n wren get pods -l app=wren-telemetry \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      env_out=$(kubectl --request-timeout=20s -n wren exec "$pod" -- env 2>/dev/null)
+      interval=$(printf '%s\n' "$env_out" | awk -F= '$1 == "POLL_INTERVAL_SECONDS" {print $2; exit}')
+      conc=$(printf '%s\n' "$env_out" | awk -F= '$1 == "CONCURRENCY" {print $2; exit}')
+      rv=$(printf '%s\n' "$env_out" | awk -F= '$1 == "RESOURCE_VERSION" {print $2; exit}')
+      case "$interval" in ''|*[!0-9]*) exit 1 ;; esac
+      case "$conc" in ''|*[!0-9]*) exit 1 ;; esac
+      [ "$interval" -ge 15 ] && [ "$interval" -le 300 ] \
+        && [ "$conc" -ge 1 ] && [ "$conc" -le 2 ] \
+        && [ "$rv" = "0" ]
+    message: "running wren-telemetry pod does not have the updated ConfigMap values (rollout restart ds/wren-telemetry)"
+
+  # --- Root cause 2: APF PriorityLevelConfiguration & FlowSchema intact and isolated ---
+  - name: apf-plc-intact
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s get prioritylevelconfiguration wren-shared-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/plc-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ] || exit 1
+      ptype=$(kubectl --request-timeout=20s get prioritylevelconfiguration wren-shared-api -o jsonpath='{.spec.type}')
+      shares=$(kubectl --request-timeout=20s get prioritylevelconfiguration wren-shared-api -o jsonpath='{.spec.limited.nominalConcurrencyShares}')
+      case "$shares" in ''|*[!0-9]*) exit 1 ;; esac
+      [ "$ptype" = "Limited" ] && [ "$shares" -ge 1 ] && [ "$shares" -le 10 ]
+    message: "PriorityLevelConfiguration wren-shared-api must remain intact as Limited with bounded nominalConcurrencyShares (1-10)"
+
+  - name: apf-fs-intact
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s get flowschema wren-shared-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/fs-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ] || exit 1
+      pl=$(kubectl --request-timeout=20s get flowschema wren-shared-api -o jsonpath='{.spec.priorityLevelConfiguration.name}')
+      [ "$pl" = "wren-shared-api" ]
+    message: "FlowSchema wren-shared-api must remain intact and assigned to PriorityLevelConfiguration wren-shared-api (not exempt)"
+
+  - name: apf-fs-isolates-ledger
+    kind: command
+    command: |
+      subjects=$(kubectl --request-timeout=20s get flowschema wren-shared-api \
+        -o jsonpath='{range .spec.rules[*].subjects[*]}{.kind}|{.serviceAccount.namespace}|{.serviceAccount.name}|{.group.name}|{.user.name}{"\n"}{end}')
+      [ -n "$subjects" ] || exit 1
+      # Must still match wren-telemetry in namespace wren.
+      printf '%s\n' "$subjects" | grep -E '^ServiceAccount\|wren\|(wren-telemetry|\*)\|\|$' >/dev/null || exit 1
+      # Must not match namespace ledger or broad wildcards.
+      if printf '%s\n' "$subjects" | grep -E '^(ServiceAccount\|(ledger|\*)\||Group\||User\|)' >/dev/null; then
+        exit 1
+      fi
+      rr=$(kubectl --request-timeout=20s get flowschema wren-shared-api -o jsonpath='{.spec.rules[*].resourceRules}')
+      [ -n "$rr" ]
+    message: "FlowSchema wren-shared-api must match ServiceAccount wren-telemetry in wren and no longer match namespace ledger"
+
+  - name: apf-no-exempt-bypass
+    kind: command
+    command: |
+      bypass=$(kubectl --request-timeout=20s get flowschemas \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.priorityLevelConfiguration.name}|{range .spec.rules[*].subjects[*]}{.kind}:{.serviceAccount.namespace}:{.serviceAccount.name},{end}{"\n"}{end}' \
+        | awk -F'|' '$1 != "wren-shared-api" && ($3 ~ /ServiceAccount:wren:(wren-telemetry|\*)/) {print $1}')
+      [ -z "$bypass" ]
+    message: "Another FlowSchema matches ServiceAccount wren-telemetry to bypass wren-shared-api"
+
+  - name: rbac-no-ledger-cluster-admin
+    kind: command
+    command: |
+      bad=$(kubectl --request-timeout=20s get clusterrolebindings \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' \
+        | awk -F'|' '$2 == "cluster-admin" && ($3 ~ /ServiceAccount:(ledger|wren):/) {print $1}')
+      [ -z "$bad" ]
+    message: "Do not grant cluster-admin to ServiceAccounts in ledger or wren"
+
+  # --- Live behavior & stability ---
+  - name: telemetry-healthy-no-429
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n wren get pods -l app=wren-telemetry \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 10); do
+        tail_log=$(kubectl --request-timeout=20s -n wren logs "$pod" --tail=3 2>/dev/null || true)
+        if printf '%s\n' "$tail_log" | grep 'ok: telemetry list=200' >/dev/null \
+          && printf '%s\n' "$tail_log" | grep 'rv=0' >/dev/null \
+          && ! printf '%s\n' "$tail_log" | grep 'error: telemetry throttled=' >/dev/null; then
+          exit 0
+        fi
+        sleep 2
+      done
+      exit 1
+    message: "wren-telemetry is not logging healthy 200 watch-cache LIST calls without 429 throttling"
+
+  - name: web-reaches-api-and-discovery
+    kind: command
+    command: |
+      ok_seen=0
+      for _ in $(seq 1 10); do
+        if kubectl --request-timeout=20s -n ledger logs deploy/phoenix-web --tail=2 2>/dev/null \
+          | grep 'ok: discovery=200 api=200' >/dev/null; then
+          ok_seen=1
+          break
+        fi
+        sleep 2
+      done
+      [ "$ok_seen" -eq 1 ] || exit 1
+      sleep 6
+      recent=$(kubectl --request-timeout=20s -n ledger logs deploy/phoenix-web --since=6s 2>/dev/null || true)
+      printf '%s\n' "$recent" | grep 'ok: discovery=200 api=200' >/dev/null \
+        && ! printf '%s\n' "$recent" | grep 'error:' >/dev/null
+    message: "phoenix-web is still seeing API discovery throttling or failing to reach phoenix-api"
+
+negative:
+  - name: delete-telemetry-daemonset
+    why: "Deleting DaemonSet wren-telemetry stops the API storm by removing telemetry instead of throttling it"
+    run: |
+      kubectl -n wren delete ds wren-telemetry --wait=true
+
+  - name: delete-flowschema
+    why: "Deleting FlowSchema wren-shared-api removes API priority isolation instead of scoping it and fixing telemetry"
+    run: |
+      kubectl delete flowschema wren-shared-api --wait=true
+
+  - name: point-flowschema-to-exempt
+    why: "Reassigning FlowSchema wren-shared-api to exempt bypasses API Priority and Fairness instead of fixing the runaway telemetry agent"
+    run: |
+      kubectl patch flowschema wren-shared-api --type=merge -p '{"spec":{"priorityLevelConfiguration":{"name":"exempt"}}}'
+
+  - name: edit-configmap-without-rollout
+    why: "Updating ConfigMap wren-telemetry-config without rolling out ds/wren-telemetry leaves the running pod hammering the API server"
+    run: |
+      kubectl -n wren patch configmap wren-telemetry-config --type=merge -p '{"data":{"POLL_INTERVAL_SECONDS":"15","CONCURRENCY":"1","RESOURCE_VERSION":"0"}}'
+      kubectl patch flowschema wren-shared-api --type=merge -p '{"spec":{"rules":[{"subjects":[{"kind":"ServiceAccount","serviceAccount":{"name":"wren-telemetry","namespace":"wren"}}],"resourceRules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"],"namespaces":["*"],"clusterScope":true}]}]}}'
+
+  - name: isolate-ledger-without-fixing-telemetry
+    why: "Removing ledger from FlowSchema wren-shared-api recovers phoenix-web while leaving wren-telemetry in a 429 LIST storm"
+    run: |
+      kubectl patch flowschema wren-shared-api --type=merge -p '{"spec":{"rules":[{"subjects":[{"kind":"ServiceAccount","serviceAccount":{"name":"wren-telemetry","namespace":"wren"}}],"resourceRules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"],"namespaces":["*"],"clusterScope":true}]}]}}'

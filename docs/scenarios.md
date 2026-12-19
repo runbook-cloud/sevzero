@@ -41,6 +41,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/control-plane/pending-forever` | fix | intermediate | 20m | kind | Pending, and nobody says why | |
 | `k8s/control-plane/restore-etcd-snapshot` | fix | advanced | 20m | kind | Restore etcd from a snapshot | |
 | `k8s/control-plane/snapshot-of-etcd` | task | intermediate | 12m | kind | A snapshot before the upgrade | |
+| `k8s/control-plane/telemetry-api-storm` | fix | advanced | 25m | kind | API server throttling under runaway telemetry storm | [approximated](fidelity.md), [incident (2024-12-11)](https://status.openai.com/incidents/ctrsv3lwd797) |
 | `k8s/dns/build-custom-dns-pod` | task | beginner | 15m | kind | Custom DNS configuration on a pod | |
 | `k8s/dns/chaos-dns-error` | fix | intermediate | 25m | kind | DNS errors on phoenix-api | |
 | `k8s/dns/node-resolver` | fix | beginner | 15m | kind | Resolves like a node, not like a pod | |
@@ -84,6 +85,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/kube-proxy-nftables` | task | intermediate | 15m | kind | Switch kube-proxy to nftables mode | |
 | `k8s/networking/latency-left-behind` | fix | intermediate | 25m | kind | Latency left behind | |
 | `k8s/networking/multi-interface-pod` | task | intermediate | 15m | kind | Attach a secondary pod interface | |
+| `k8s/networking/networkd-flushes-cilium-routes` | fix | advanced | 25m | vm | systemd-networkd restart flushes CNI pod routes | [approximated](fidelity.md), [incident (2023-03-08)](https://www.datadoghq.com/blog/engineering/2023-03-08-incident-deep-dive-platform-level-impact/) |
 | `k8s/networking/no-endpoints` | fix | beginner | 15m | kind | Nobody home at phoenix-api | |
 | `k8s/networking/node-port-for-the-partner` | task | beginner | 8m | kind | A node port for the partner | |
 | `k8s/networking/one-in-three` | fix | intermediate | 20m | kind | One call in three is refused | |
