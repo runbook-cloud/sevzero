@@ -1,118 +1,134 @@
 name: auto-ready
 
 on:
-  check_suite:
-    types: [completed]
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  promote-draft:
-    name: Mark draft PR ready when CI and AI checks are clean
-    if: github.event.check_suite.conclusion == 'success'
+  promote-drafts:
+    name: Mark draft PRs ready when CI and AI checks are clean
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: auto-ready-${{ github.event.check_suite.head_sha }}
+      group: auto-ready
       cancel-in-progress: false
     permissions:
       checks: read
       contents: read
       pull-requests: write
     steps:
-      - name: Mark draft PR ready for review
+      - name: Mark clean draft PRs ready for review
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          HEAD_SHA: ${{ github.event.check_suite.head_sha }}
         run: |
           set -euo pipefail
 
-          if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "auto-ready: invalid head_sha" >&2
-            exit 1
-          fi
+          draft_prs=$(gh api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.draft == true and .head.repo.full_name == env.GH_REPO) | "\(.number)\t\(.head.sha)"')
 
-          pr_num=$(gh api "repos/$GH_REPO/commits/$HEAD_SHA/pulls" \
-            --jq '[.[] | select(.state == "open" and .draft == true and .base.ref == "main" and .head.repo.full_name == env.GH_REPO)][0].number // empty')
-          if [ -z "$pr_num" ]; then
-            echo "auto-ready: no open same-repo draft PR targeting main for $HEAD_SHA"
+          if [ -z "$draft_prs" ]; then
+            echo "auto-ready: no open same-repo draft PRs targeting main"
             exit 0
           fi
 
-          pr_json=$(gh pr view "$pr_num" --json headRefOid,isDraft,labels,files,reviews)
-
-          current_sha=$(printf '%s' "$pr_json" | jq -r '.headRefOid')
-          is_draft=$(printf '%s' "$pr_json" | jq -r '.isDraft')
-          if [ "$is_draft" != "true" ] || [ "$current_sha" != "$HEAD_SHA" ]; then
-            echo "auto-ready: PR #$pr_num is no longer a draft at $HEAD_SHA"
-            exit 0
-          fi
-
-          blocked_label=$(printf '%s' "$pr_json" | jq -r '
-            [.labels[].name | ascii_downcase | select(. == "wip" or . == "factory:escape" or . == "do-not-ready")] | first // empty')
-          if [ -n "$blocked_label" ]; then
-            echo "auto-ready: skipping PR #$pr_num due to label $blocked_label"
-            exit 0
-          fi
-
-          checks_json=$(gh api --paginate "repos/$GH_REPO/commits/$HEAD_SHA/check-runs" \
-            --jq '.check_runs[]' | jq -s '.')
-
-          has_ci=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "go vet, test, govulncheck" and .status == "completed" and .conclusion == "success")')
-          if [ "$has_ci" != "true" ]; then
-            echo "auto-ready: PR #$pr_num waiting for core CI check"
-            exit 0
-          fi
-
-          not_green=$(printf '%s' "$checks_json" | jq '
-            [.[] | select(
-              .status != "completed" or
-              (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
-            )] | length')
-          if [ "$not_green" -ne 0 ]; then
-            echo "auto-ready: PR #$pr_num still has $not_green pending or non-passing check(s)"
-            exit 0
-          fi
-
-          has_scenarios=$(printf '%s' "$pr_json" | jq 'any(.files[]; .path | startswith("scenarios/"))')
-          if [ "$has_scenarios" = "true" ]; then
-            redteam_ok=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "red-team scenario review" and .status == "completed" and .conclusion == "success")')
-            if [ "$redteam_ok" != "true" ]; then
-              echo "auto-ready: PR #$pr_num touches scenarios/ and is waiting for red-team scenario review"
-              exit 0
+          while IFS=$'\t' read -r pr_num head_sha; do
+            [ -n "$pr_num" ] || continue
+            if ! [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "auto-ready: skipping PR #$pr_num with unexpected head_sha"
+              continue
             fi
-          fi
 
-          changes_requested=$(printf '%s' "$pr_json" | jq 'any(.reviews[]; .state == "CHANGES_REQUESTED")')
-          if [ "$changes_requested" = "true" ]; then
-            echo "auto-ready: skipping PR #$pr_num due to CHANGES_REQUESTED review"
-            exit 0
-          fi
+            export HEAD_SHA="$head_sha"
+            pr_json=$(gh pr view "$pr_num" --json headRefOid,isDraft,labels,reviews)
 
-          ai_review_on_head=$(printf '%s' "$pr_json" | jq '
-            any(.reviews[];
-              (.commit.oid // "") == env.HEAD_SHA and
-              ((.author.login // "") | ascii_downcase | test("coderabbit|copilot|claude"))
-            )')
-          if [ "$ai_review_on_head" = "true" ]; then
-            echo "auto-ready: skipping PR #$pr_num due to AI review comment on $HEAD_SHA"
-            exit 0
-          fi
+            current_sha=$(printf '%s' "$pr_json" | jq -r '.headRefOid')
+            is_draft=$(printf '%s' "$pr_json" | jq -r '.isDraft')
+            if [ "$is_draft" != "true" ] || [ "$current_sha" != "$HEAD_SHA" ]; then
+              echo "auto-ready: PR #$pr_num changed head or draft state; skipping"
+              continue
+            fi
 
-          if [ "$has_scenarios" = "true" ]; then
-            clean_redteam=$(printf '%s' "$pr_json" | jq '
+            blocked_label=$(printf '%s' "$pr_json" | jq -r '
+              [.labels[].name | ascii_downcase | select(. == "wip" or . == "factory:escape" or . == "do-not-ready")] | first // empty')
+            if [ -n "$blocked_label" ]; then
+              echo "auto-ready: skipping PR #$pr_num due to label $blocked_label"
+              continue
+            fi
+
+            checks_json=$(gh api --paginate "repos/$GH_REPO/commits/$HEAD_SHA/check-runs" \
+              --jq '.check_runs[]' | jq -s '.')
+
+            has_ci=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "go vet, test, govulncheck" and .status == "completed" and .conclusion == "success")')
+            if [ "$has_ci" != "true" ]; then
+              echo "auto-ready: PR #$pr_num waiting for core CI check"
+              continue
+            fi
+
+            not_green=$(printf '%s' "$checks_json" | jq '
+              [.[] | select(
+                .status != "completed" or
+                (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
+              )] | length')
+            if [ "$not_green" -ne 0 ]; then
+              echo "auto-ready: PR #$pr_num still has $not_green pending or non-passing check(s)"
+              continue
+            fi
+
+            changed_files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr_num/files?per_page=100" --jq '.[].filename')
+            if printf '%s\n' "$changed_files" | grep '^scenarios/' >/dev/null 2>&1; then
+              has_scenarios="true"
+            else
+              has_scenarios="false"
+            fi
+
+            if [ "$has_scenarios" = "true" ]; then
+              redteam_ok=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "red-team scenario review" and .status == "completed" and .conclusion == "success")')
+              if [ "$redteam_ok" != "true" ]; then
+                echo "auto-ready: PR #$pr_num touches scenarios/ and is waiting for red-team scenario review"
+                continue
+              fi
+            fi
+
+            changes_requested=$(printf '%s' "$pr_json" | jq 'any(.reviews[]; .state == "CHANGES_REQUESTED")')
+            if [ "$changes_requested" = "true" ]; then
+              echo "auto-ready: skipping PR #$pr_num due to CHANGES_REQUESTED review"
+              continue
+            fi
+
+            ai_review_on_head=$(printf '%s' "$pr_json" | jq '
               any(.reviews[];
                 (.commit.oid // "") == env.HEAD_SHA and
-                ((.author.login // "") | startswith("github-actions")) and
-                ((.body // "") | test("escapes:\\s*0"; "i")) and
-                (((.body // "") | contains("PASS (escape)")) | not)
+                ((.author.login // "") | ascii_downcase | test("coderabbit|copilot|claude"))
               )')
-            if [ "$clean_redteam" != "true" ]; then
-              echo "auto-ready: skipping PR #$pr_num because red-team review on $HEAD_SHA did not confirm 0 escapes"
-              exit 0
+            if [ "$ai_review_on_head" = "true" ]; then
+              echo "auto-ready: skipping PR #$pr_num due to AI review comment on $HEAD_SHA"
+              continue
             fi
-          fi
 
-          gh pr ready "$pr_num"
-          echo "auto-ready: marked PR #$pr_num ready for review"
+            if [ "$has_scenarios" = "true" ]; then
+              clean_redteam=$(printf '%s' "$pr_json" | jq '
+                any(.reviews[];
+                  (.commit.oid // "") == env.HEAD_SHA and
+                  ((.author.login // "") | startswith("github-actions")) and
+                  ((.body // "") | test("escapes:\\s*0"; "i")) and
+                  (((.body // "") | contains("PASS (escape)")) | not)
+                )')
+              if [ "$clean_redteam" != "true" ]; then
+                echo "auto-ready: skipping PR #$pr_num because red-team review on $HEAD_SHA did not confirm 0 escapes"
+                continue
+              fi
+            fi
+
+            final_meta=$(gh pr view "$pr_num" --json headRefOid,isDraft --jq '"\(.isDraft)|\(.headRefOid)"')
+            if [ "$final_meta" != "true|$HEAD_SHA" ]; then
+              echo "auto-ready: PR #$pr_num head or draft state changed before promotion; skipping"
+              continue
+            fi
+
+            gh pr ready "$pr_num"
+            echo "auto-ready: marked PR #$pr_num ready for review"
+          done <<< "$draft_prs"
