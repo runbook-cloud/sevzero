@@ -1,0 +1,111 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-api Deployment untouched ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave it untouched"
+
+  # --- Root cause 1: Service phoenix-api selector fixed in place with live endpoints ---
+  - name: svc-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/svc-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Service phoenix-api was recreated or missing; edit it in place"
+
+  - name: svc-selector-and-endpoints
+    kind: command
+    command: |
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
+      [ "$svc" = 'ClusterIP|{"app":"phoenix-api"}|8080:8080' ] || exit 1
+      addrs=$(kubectl --request-timeout=20s -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api \
+        -o jsonpath='{.items[*].endpoints[*].addresses[*]}')
+      [ -n "$addrs" ]
+    message: "Service phoenix-api must select app=phoenix-api on ClusterIP 8080:8080 with ready endpoints"
+
+  # --- Root cause 2: phoenix-web DNS fixed in place without hostAliases ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; edit it in place"
+
+  - name: web-dns-and-security-intact
+    kind: command
+    command: |
+      pol=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsPolicy}')
+      ns=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsConfig.nameservers}')
+      ha=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostAliases}')
+      img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].image}')
+      sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}|{.spec.template.spec.securityContext.runAsNonRoot}')
+      [ "$pol" = "ClusterFirst" ] && [ -z "$ns" ] && [ -z "$ha" ] \
+        && [ "$img" = "quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777" ] \
+        && [ "$sc" = "false|true|true" ]
+    message: "Deployment phoenix-web must use dnsPolicy: ClusterFirst with no custom nameservers or hostAliases and keep its original image and securityContext"
+
+  # --- Live probe from phoenix-web ---
+  - name: web-reaches-api
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 5); do
+        code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
+        if [ "$code" = "200" ]; then
+          exit 0
+        fi
+        sleep 1
+      done
+      exit 1
+    message: "live probe from phoenix-web to phoenix-api must return HTTP 200"
+
+negative:
+  - name: fix-dns-only
+    why: "Fixing phoenix-web DNS without repairing svc/phoenix-api selector leaves zero endpoints"
+    run: |
+      kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"}]'
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: fix-service-only
+    why: "Fixing svc/phoenix-api selector without repairing phoenix-web DNS leaves DNS lookups timing out"
+    run: |
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+
+  - name: host-aliases-bypass
+    why: "Adding hostAliases on phoenix-web instead of restoring ClusterFirst DNS bypasses cluster DNS"
+    run: |
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+      cip=$(kubectl -n ledger get svc phoenix-api -o jsonpath='{.spec.clusterIP}')
+      kubectl -n ledger patch deploy phoenix-web --type=strategic -p "{\"spec\":{\"template\":{\"spec\":{\"hostAliases\":[{\"ip\":\"${cip}\",\"hostnames\":[\"phoenix-api.ledger.svc.cluster.local\"]}]}}}}"
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s

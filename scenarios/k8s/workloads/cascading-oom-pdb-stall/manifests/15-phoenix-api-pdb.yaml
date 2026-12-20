@@ -1,0 +1,10 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: phoenix-api-pdb
+  namespace: ledger
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: phoenix-api

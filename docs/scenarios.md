@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-173 scenarios across 30 topics:
+176 scenarios across 30 topics:
 
-- **71 `fix`** — diagnose and repair a broken environment.
+- **74 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 173 scenarios
+## All 176 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
@@ -67,6 +67,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/archive-ingress` | task | intermediate | 12m | kind | The archive answers anyone | |
 | `k8s/networking/broken-ingress-route` | fix | intermediate | 15m | kind | Fix a broken Ingress backend route | |
 | `k8s/networking/build-readiness-gate` | task | beginner | 15m | kind | Gate Service traffic with an HTTP readiness probe | |
+| `k8s/networking/cascading-dns-and-service` | fix | intermediate | 20m | kind | Broken pod DNS masking an empty Service | |
 | `k8s/networking/chaos-http-abort` | fix | intermediate | 25m | kind | HTTP 503 aborts on phoenix-gateway | |
 | `k8s/networking/cilium-fqdn-dns-blocked` | fix | intermediate | 20m | kind | Cilium FQDN egress blocked without DNS visibility | [simulated](fidelity.md) |
 | `k8s/networking/cilium-l7-policy-mismatch` | fix | intermediate | 20m | kind | Cilium L7 policy denies phoenix-web | |
@@ -150,6 +151,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/workloads/blue-to-green` | task | intermediate | 12m | kind | Blue to green | |
 | `k8s/workloads/build-and-push-image` | task | intermediate | 20m | kind | Build and deploy the banner image | |
 | `k8s/workloads/canary-by-replicas` | task | intermediate | 12m | kind | A canary on one pod in five | |
+| `k8s/workloads/cascading-oom-pdb-stall` | fix | intermediate | 20m | kind | OOMKilling API pods behind a zero-disruption PDB | |
 | `k8s/workloads/debug-a-pod` | ctf | intermediate | 15m | kind | No shell inside the pod | |
 | `k8s/workloads/diagnose-crash-logs` | fix | beginner | 15m | kind | Diagnose a startup crash from container logs | |
 | `k8s/workloads/fix-container-entrypoint` | fix | beginner | 15m | kind | Fix a broken container entrypoint override | |
@@ -164,6 +166,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/workloads/settings-before-start` | task | intermediate | 12m | kind | Settings that must exist before the start | |
 | `k8s/workloads/stuck-rollout` | fix | beginner | 10m | kind | The release that never finished | |
 | `linux/config/invisible-character` | fix | beginner | 15m | docker | The name that resolves for everyone but the worker | |
+| `linux/disk/cascading-log-and-service` | fix | intermediate | 15m | docker | Runaway debug dumps and a stalled worker | |
 | `linux/disk/phantom-space` | fix | intermediate | 20m | docker | The space that du could not find | |
 | `linux/dns/name-not-found` | fix | intermediate | 20m | docker | Name or service not known | |
 | `linux/files/build-config-links` | task | intermediate | 15m | docker | Wire a release symlink and hard-linked routing table with live reload | |

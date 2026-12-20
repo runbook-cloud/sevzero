@@ -1,0 +1,153 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-web and Service phoenix-api untouched ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: api-svc-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/svc-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Service phoenix-api was recreated or missing; leave it untouched"
+
+  # --- Root cause 1: phoenix-api right-sized with bounded memory and 2 Ready replicas ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; edit it in place"
+
+  - name: api-replicas-and-available
+    kind: command
+    command: |
+      rep=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}')
+      avail=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.status.availableReplicas}')
+      [ "$rep" = "2" ] && [ "$avail" = "2" ]
+    message: "Deployment phoenix-api must stay at 2 replicas with both replicas available"
+
+  - name: api-bounded-memory-and-security-intact
+    kind: command
+    command: |
+      lim=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')
+      req=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')
+      [ -n "$lim" ] && [ -n "$req" ] || exit 1
+      to_mib() {
+        case "$1" in
+          *Mi) printf '%s' "${1%Mi}" ;;
+          *Gi) printf '%s' "$(( ${1%Gi} * 1024 ))" ;;
+          *M)  printf '%s' "${1%M}" ;;
+          *G)  printf '%s' "$(( ${1%G} * 1000 ))" ;;
+          *)   printf '%s' "0" ;;
+        esac
+      }
+      lim_mi=$(to_mib "$lim")
+      [ "$lim_mi" -ge 64 ] && [ "$lim_mi" -le 512 ] || exit 1
+      img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].image}')
+      args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].args}')
+      sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}|{.spec.template.spec.securityContext.runAsNonRoot}')
+      [ "$img" = "registry.k8s.io/e2e-test-images/agnhost:2.57@sha256:80658cfc42bff7977efaa188e661631202fdbe810c4e17b2fcc84e2a3ac79298" ] \
+        && [ "$args" = '["netexec","--http-port=8080"]' ] \
+        && [ "$sc" = "false|true|true" ]
+    message: "Deployment phoenix-api must keep its original image, args, and hardened securityContext with a bounded memory limit (64Mi..512Mi)"
+
+  # --- Root cause 2: PodDisruptionBudget phoenix-api-pdb allows 1 disruption while protecting availability ---
+  - name: pdb-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/pdb-uid-hash}')
+      [ -n "$uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "PodDisruptionBudget phoenix-api-pdb was deleted or recreated; edit it in place"
+
+  - name: pdb-selector-and-budget
+    kind: command
+    command: |
+      sel=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.spec.selector.matchLabels.app}')
+      min_a=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.spec.minAvailable}')
+      max_u=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.spec.maxUnavailable}')
+      allowed=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.status.disruptionsAllowed}')
+      expected=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.status.expectedPods}')
+      [ "$sel" = "phoenix-api" ] && [ "$expected" = "2" ] && [ "$allowed" = "1" ] || exit 1
+      { [ "$min_a" = "1" ] && [ -z "$max_u" ]; } || { [ "$max_u" = "1" ] && [ -z "$min_a" ]; }
+    message: "PodDisruptionBudget phoenix-api-pdb must select app=phoenix-api with minAvailable=1 or maxUnavailable=1 and disruptionsAllowed=1"
+
+  # --- Live probe from phoenix-web ---
+  - name: web-reaches-api
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 5); do
+        code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
+        if [ "$code" = "200" ]; then
+          exit 0
+        fi
+        sleep 1
+      done
+      exit 1
+    message: "live probe from phoenix-web to phoenix-api must return HTTP 200"
+
+negative:
+  - name: fix-memory-only
+    why: "Raising phoenix-api memory without fixing phoenix-api-pdb leaves disruptionsAllowed at 0"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"32Mi"},"limits":{"memory":"128Mi"}}}]}}}}'
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
+
+  - name: fix-pdb-only
+    why: "Fixing phoenix-api-pdb without raising phoenix-api memory leaves pods in OOMKilled CrashLoopBackOff"
+    run: |
+      kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
+
+  - name: delete-pdb
+    why: "Deleting phoenix-api-pdb instead of adjusting minAvailable removes disruption protection"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"32Mi"},"limits":{"memory":"128Mi"}}}]}}}}'
+      kubectl -n ledger delete pdb phoenix-api-pdb --wait=true
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
+
+  - name: remove-memory-limit
+    why: "Removing limits.memory completely violates bounded resource requirements"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/memory"}]'
+      kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s

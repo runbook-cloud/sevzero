@@ -11,11 +11,11 @@ Kubestronaut requires all CNCF Kubernetes certifications: five exams (`KCNA`, `K
 |---|---|---|---|---:|---:|---|
 | KCNA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 4/4 |
 | KCSA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 6/6 |
-| CKA | Kubestronaut | hands-on | 120m | 84 | 0 | 5/5 |
-| CKAD | Kubestronaut | hands-on | 120m | 51 | 0 | 5/5 |
+| CKA | Kubestronaut | hands-on | 120m | 86 | 0 | 5/5 |
+| CKAD | Kubestronaut | hands-on | 120m | 53 | 0 | 5/5 |
 | CKS | Kubestronaut | hands-on | 120m | 39 | 0 | 6/6 |
-| CKNE | Kubestronaut | hands-on | 120m | 54 | 0 | 5/5 |
-| LFCS | Linux Foundation | hands-on | 120m | 40 | 0 | 5/5 |
+| CKNE | Kubestronaut | hands-on | 120m | 55 | 0 | 5/5 |
+| LFCS | Linux Foundation | hands-on | 120m | 41 | 0 | 5/5 |
 <!-- /gen -->
 
 ## How exam practice works

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONF=/etc/ledger/worker.conf
+SPOOL=/var/spool/ledger
+LOG=/var/log/ledger/worker.log
+STATUS=/var/run/ledger/worker.status
+PIDFILE=/var/run/ledger/worker.pid
+
+if [ ! -r "$CONF" ]; then
+  printf '%s ERROR missing %s\n' "$(date -u +%FT%TZ)" "$CONF" >>"$LOG"
+  exit 1
+fi
+
+work_dir=$(awk -F= '$1 == "WORK_DIR" {print $2; exit}' "$CONF" 2>/dev/null || true)
+used_mb=$(du -sm "$SPOOL" 2>/dev/null | awk '{print $1+0}')
+
+if [ "$used_mb" -gt 5 ]; then
+  printf '%s ERROR spool %s is %sMiB (limit 5MiB); refusing to start\n' "$(date -u +%FT%TZ)" "$SPOOL" "$used_mb" >>"$LOG"
+  exit 1
+fi
+
+if [ -z "$work_dir" ] || [ ! -d "$work_dir" ] || [ ! -w "$work_dir" ]; then
+  printf '%s ERROR WORK_DIR=%q does not exist or is not writable; exiting\n' "$(date -u +%FT%TZ)" "$work_dir" >>"$LOG"
+  exit 1
+fi
+
+printf '%s\n' "$$" >"$PIDFILE"
+printf '%s INFO phoenix-worker started pid=%s work_dir=%s\n' "$(date -u +%FT%TZ)" "$$" "$work_dir" >>"$LOG"
+
+while true; do
+  used_mb=$(du -sm "$SPOOL" 2>/dev/null | awk '{print $1+0}')
+  if [ "$used_mb" -gt 5 ]; then
+    printf '%s ERROR spool exceeded 5MiB (%sMiB); shutting down\n' "$(date -u +%FT%TZ)" "$used_mb" >>"$LOG"
+    rm -f "$PIDFILE"
+    exit 1
+  fi
+  if [ ! -d "$work_dir" ] || [ ! -w "$work_dir" ]; then
+    printf '%s ERROR work_dir %s unavailable; shutting down\n' "$(date -u +%FT%TZ)" "$work_dir" >>"$LOG"
+    rm -f "$PIDFILE"
+    exit 1
+  fi
+  printf 'pid=%s ts=%s work_dir=%s\n' "$$" "$(date -u +%s)" "$work_dir" >"$STATUS"
+  sleep 1
+done

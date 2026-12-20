@@ -144,3 +144,58 @@ func TestFormatFurtherReading(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalyzeTriageAndFormat(t *testing.T) {
+	started := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	sess := &session.Session{ID: "s-triage", ScenarioID: "k8s/networking/dns-retry-storm", StartedAt: started}
+	pass := true
+	fail := false
+	records := []session.Record{
+		{Event: "check", SessionID: sess.ID, At: started.Add(2 * time.Minute), Passed: &fail},
+		{Event: "check", SessionID: sess.ID, At: started.Add(5 * time.Minute), Passed: &pass},
+		{Event: "check", SessionID: "other", At: started.Add(1 * time.Minute), Passed: &fail},
+	}
+	transcript := `sev@box:~$ kubectl -n ledger get pods 2>/dev/null
+sev@box:~$ kubectl -n ledger get pods 2>/dev/null
+sev@box:~$ kubectl -n ledger describe pod phoenix-web
+sev@box:~$ kubectl -n ledger patch deploy phoenix-web -p '{"spec":{}}'
+sev@box:~$ sudo systemctl restart nginx
+sev@box:~$ echo "ok" > /tmp/file
+`
+	sc := AnalyzeTriage(sess, records, transcript)
+	if sc.InspectCommands != 3 {
+		t.Errorf("InspectCommands = %d, want 3", sc.InspectCommands)
+	}
+	if sc.MutateCommands != 3 {
+		t.Errorf("MutateCommands = %d, want 3", sc.MutateCommands)
+	}
+	if !sc.InspectedFirst {
+		t.Errorf("InspectedFirst = false, want true")
+	}
+	if sc.ChecksRun != 2 || sc.FailedChecks != 1 {
+		t.Errorf("ChecksRun=%d FailedChecks=%d, want 2 and 1", sc.ChecksRun, sc.FailedChecks)
+	}
+	if sc.RepeatedCommands != 1 {
+		t.Errorf("RepeatedCommands = %d, want 1", sc.RepeatedCommands)
+	}
+	if sc.TimeToPass != 5*time.Minute {
+		t.Errorf("TimeToPass = %s, want 5m", sc.TimeToPass)
+	}
+	got := FormatTriageSummary(sc)
+	want := "3 inspect / 3 mutate (inspected first), 2 checks (1 failed), 1 blind repeat"
+	if got != want {
+		t.Errorf("FormatTriageSummary = %q, want %q", got, want)
+	}
+
+	// Mutated-before-inspecting path and empty path.
+	mutFirst := AnalyzeTriage(sess, nil, "sev@box:~$ kubectl delete pod foo\nsev@box:~$ kubectl get pods\n")
+	if mutFirst.InspectedFirst {
+		t.Errorf("expected InspectedFirst=false when mutating first")
+	}
+	if s := FormatTriageSummary(mutFirst); !strings.Contains(s, "mutated before inspecting") {
+		t.Errorf("FormatTriageSummary(mutFirst) = %q, want mutated before inspecting", s)
+	}
+	if s := FormatTriageSummary(TriageScorecard{}); s != "" {
+		t.Errorf("FormatTriageSummary(empty) = %q, want empty", s)
+	}
+}

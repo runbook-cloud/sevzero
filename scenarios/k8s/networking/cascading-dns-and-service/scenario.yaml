@@ -1,0 +1,31 @@
+spec_version: 1
+id: k8s/networking/cascading-dns-and-service
+title: Broken pod DNS masking an empty Service
+description: |
+  On-call alert: phoenix-web in namespace ledger cannot reach
+  http://phoenix-api.ledger.svc.cluster.local:8080/hostname. Requests are
+  failing with HTTP 000.
+
+  Restore connectivity between phoenix-web and phoenix-api by fixing both root
+  causes in namespace ledger:
+  - Repair deploy/phoenix-web's pod DNS configuration in place so it uses
+    cluster DNS (dnsPolicy: ClusterFirst, without broken custom nameservers or
+    hostAliases).
+  - Repair Service phoenix-api in place so it routes to the running phoenix-api
+    pods on port 8080.
+  - Leave deploy/phoenix-api untouched, keep phoenix-web's original image,
+    command, and securityContext, and do not delete or recreate resources.
+track: k8s
+topic: networking
+level: intermediate
+time_limit: 20m
+type: fix
+hints:
+  - "Check /etc/resolv.conf or kubectl -n ledger get deploy phoenix-web -o yaml to see why DNS lookups from phoenix-web time out."
+  - "Even after fixing pod DNS, check kubectl -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api and compare svc/phoenix-api's selector against deploy/phoenix-api's pod labels."
+  - "Patch deploy/phoenix-web to set dnsPolicy: ClusterFirst and remove dnsConfig, and patch svc/phoenix-api to set spec.selector.app: phoenix-api."
+exams:
+  - cka/servicing-and-networking
+  - cka/troubleshooting
+  - ckad/services-and-networking
+  - ckne/service-networking-and-dns

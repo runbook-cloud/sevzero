@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONF=/etc/ledger/dumper.conf
+SPOOL=/var/spool/ledger
+LOG=/var/log/ledger/dumper.log
+
+seq_num=0
+while true; do
+  debug_dump=0
+  if [ -r "$CONF" ]; then
+    val=$(awk -F= '$1 == "DEBUG_DUMP" {print $2; exit}' "$CONF" 2>/dev/null || true)
+    if [ "$val" = "1" ]; then
+      debug_dump=1
+    fi
+  fi
+
+  if [ "$debug_dump" -eq 1 ]; then
+    used_mb=$(du -sm "$SPOOL" 2>/dev/null | awk '{print $1+0}')
+    if [ "$used_mb" -lt 60 ]; then
+      seq_num=$((seq_num + 1))
+      out="$SPOOL/debug-$(date -u +%s)-${seq_num}.dump"
+      dd if=/dev/zero of="$out" bs=1M count=1 status=none 2>/dev/null || true
+      printf '%s INFO wrote %s (spool=%sMiB)\n' "$(date -u +%FT%TZ)" "$out" "$used_mb" >>"$LOG"
+    fi
+  fi
+  sleep 2
+done

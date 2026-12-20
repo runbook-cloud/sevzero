@@ -776,3 +776,51 @@ func TestMockInterviewDrillLifecycleAndHistory(t *testing.T) {
 		t.Fatalf("custom interview clock = %s, want 45m", gotLen)
 	}
 }
+
+func TestMockInterviewRoleFlag(t *testing.T) {
+	a, _, _, out, _ := newTestMockEnv(t)
+
+	// --role without an argument fails cleanly.
+	if err := runMockCmd(a, "--role", "sre"); err == nil || !strings.Contains(err.Error(), "sev mock interview --role sre") {
+		t.Fatalf("expected --role without arg error, got %v", err)
+	}
+	// --role on a certification exam fails cleanly.
+	if err := runMockCmd(a, "cka", "--role", "sre"); err == nil || !strings.Contains(err.Error(), "sev mock interview") {
+		t.Fatalf("expected --role on cka error, got %v", err)
+	}
+	// Unknown --role fails cleanly.
+	if err := runMockCmd(a, "interview", "--role", "wizard"); err == nil || !strings.Contains(err.Error(), "unknown interview role") {
+		t.Fatalf("expected unknown role error, got %v", err)
+	}
+
+	// Valid --role sre starts a 45-minute focused drill and records Role on Sitting.
+	out.Reset()
+	if err := runMockCmd(a, "interview", "--role", "SRE", "--seed", "13"); err != nil {
+		t.Fatalf("sev mock interview --role SRE: %v", err)
+	}
+	if !strings.Contains(out.String(), "Interview drill (sre):") || !strings.Contains(out.String(), "45 minutes") {
+		t.Fatalf("unexpected --role sre output:\n%s", out.String())
+	}
+	sitting, err := mock.Load(a.opts.home)
+	if err != nil || sitting == nil {
+		t.Fatalf("Load sitting: %v, %v", sitting, err)
+	}
+	if sitting.Role != mock.InterviewRoleSRE {
+		t.Fatalf("sitting.Role = %q, want %q", sitting.Role, mock.InterviewRoleSRE)
+	}
+	if got := sitting.Deadline.Sub(sitting.Started); got != 45*time.Minute {
+		t.Fatalf("role sitting duration = %s, want 45m", got)
+	}
+	if got := sittingLabel(sitting); got != "interview/sre" {
+		t.Fatalf("sittingLabel = %q, want interview/sre", got)
+	}
+
+	// Status view displays the role.
+	out.Reset()
+	if err := runMockCmd(a); err != nil {
+		t.Fatalf("sev mock status: %v", err)
+	}
+	if !strings.Contains(out.String(), "Interview drill (sre), started") {
+		t.Fatalf("expected role in status output:\n%s", out.String())
+	}
+}

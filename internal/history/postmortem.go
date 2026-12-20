@@ -26,6 +26,19 @@ type CommandCount struct {
 	Count int
 }
 
+// TriageScorecard summarizes how a trainee approached troubleshooting during a
+// session, computed deterministically from session records and the cleaned
+// shell transcript.
+type TriageScorecard struct {
+	InspectCommands  int
+	MutateCommands   int
+	InspectedFirst   bool
+	ChecksRun        int
+	FailedChecks     int
+	RepeatedCommands int
+	TimeToPass       time.Duration
+}
+
 // PostMortem summarizes a reviewed session for `sev review`.
 type PostMortem struct {
 	SessionID    string
@@ -38,6 +51,7 @@ type PostMortem struct {
 	HintsUsed    int
 	CommandCount int
 	TopCommands  []CommandCount
+	Triage       TriageScorecard
 }
 
 const maxTopCommands = 5
@@ -57,6 +71,7 @@ func BuildPostMortem(sess *session.Session, records []session.Record, cleanedTra
 		HintsUsed:    sess.HintsUsed,
 		CommandCount: cmdCount,
 		TopCommands:  top,
+		Triage:       AnalyzeTriage(sess, records, cleanedTranscript),
 	}
 }
 
@@ -98,6 +113,263 @@ func FormatCommandSummary(commandCount int, top []CommandCount) string {
 		parts[i] = fmt.Sprintf("%s (%d)", c.Name, c.Count)
 	}
 	return fmt.Sprintf("~%d (top: %s)", commandCount, strings.Join(parts, ", "))
+}
+
+// FormatTriageSummary formats a concise one-line triage scorecard for the
+// `sev review` post-mortem header. Returns "" when no triage activity exists.
+func FormatTriageSummary(t TriageScorecard) string {
+	if t.InspectCommands == 0 && t.MutateCommands == 0 && t.ChecksRun == 0 {
+		return ""
+	}
+	var parts []string
+	if t.InspectCommands > 0 || t.MutateCommands > 0 {
+		order := "inspected first"
+		if t.MutateCommands > 0 && !t.InspectedFirst {
+			order = "mutated before inspecting"
+		}
+		parts = append(parts, fmt.Sprintf("%d inspect / %d mutate (%s)", t.InspectCommands, t.MutateCommands, order))
+	}
+	if t.ChecksRun > 0 {
+		checkWord := "checks"
+		if t.ChecksRun == 1 {
+			checkWord = "check"
+		}
+		if t.FailedChecks > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s (%d failed)", t.ChecksRun, checkWord, t.FailedChecks))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d %s", t.ChecksRun, checkWord))
+		}
+	}
+	if t.InspectCommands > 0 || t.MutateCommands > 0 {
+		repeatWord := "blind repeats"
+		if t.RepeatedCommands == 1 {
+			repeatWord = "blind repeat"
+		}
+		parts = append(parts, fmt.Sprintf("%d %s", t.RepeatedCommands, repeatWord))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// AnalyzeTriage computes deterministic troubleshooting metrics from session
+// check records and the cleaned shell transcript.
+func AnalyzeTriage(sess *session.Session, records []session.Record, cleaned string) TriageScorecard {
+	var sc TriageScorecard
+	if sess != nil {
+		for _, r := range records {
+			if r.Event != "check" || r.SessionID != sess.ID {
+				continue
+			}
+			sc.ChecksRun++
+			if r.Passed != nil && *r.Passed {
+				if sc.TimeToPass == 0 && !r.At.IsZero() && !sess.StartedAt.IsZero() && r.At.After(sess.StartedAt) {
+					sc.TimeToPass = r.At.Sub(sess.StartedAt)
+				}
+			} else {
+				sc.FailedChecks++
+			}
+		}
+	}
+
+	var prevNorm string
+	seenClassified := false
+	for _, line := range strings.Split(cleaned, "\n") {
+		cmdLine, ok := extractCommandLine(line)
+		if !ok {
+			continue
+		}
+		norm := strings.Join(strings.Fields(cmdLine), " ")
+		if norm == "" {
+			continue
+		}
+		if prevNorm != "" && norm == prevNorm {
+			sc.RepeatedCommands++
+		}
+		prevNorm = norm
+
+		isMutate := false
+		isInspect := false
+		if hasUnquotedRedirect(cmdLine) {
+			isMutate = true
+		}
+		for _, seg := range splitCommandSegments(cmdLine) {
+			if segmentIsMutating(seg) {
+				isMutate = true
+			} else if name := extractPrimaryCommand(seg); name != "" && diagnosticCommands[name] {
+				isInspect = true
+			}
+		}
+		switch {
+		case isMutate:
+			sc.MutateCommands++
+			if !seenClassified {
+				seenClassified = true
+				sc.InspectedFirst = false
+			}
+		case isInspect:
+			sc.InspectCommands++
+			if !seenClassified {
+				seenClassified = true
+				sc.InspectedFirst = true
+			}
+		}
+	}
+	return sc
+}
+
+func hasUnquotedRedirect(cmd string) bool {
+	inSingle := false
+	inDouble := false
+	escaped := false
+	for i := 0; i < len(cmd); i++ {
+		ch := cmd[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' && !inSingle {
+			escaped = true
+			continue
+		}
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if !inSingle && !inDouble && ch == '>' {
+			// Ignore stderr-to-null or fd redirects like 2>/dev/null or 2>&1.
+			rest := strings.TrimSpace(cmd[i+1:])
+			if strings.HasPrefix(rest, "&") || strings.HasPrefix(rest, "/dev/null") {
+				continue
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func segmentIsMutating(segment string) bool {
+	fields := strings.Fields(segment)
+	idx := firstCommandIndex(fields)
+	if idx < 0 {
+		return false
+	}
+	name := strings.ToLower(path.Base(strings.TrimLeft(fields[idx], `\({!`)))
+	sub := firstSubcommand(fields[idx+1:])
+
+	switch name {
+	case "kubectl", "k":
+		switch sub {
+		case "apply", "patch", "edit", "delete", "replace", "create", "scale",
+			"rollout", "cordon", "drain", "uncordon", "taint", "label", "annotate",
+			"set", "expose", "autoscale", "run", "cp":
+			return true
+		}
+		return false
+	case "helm":
+		switch sub {
+		case "install", "upgrade", "uninstall", "rollback":
+			return true
+		}
+		return false
+	case "systemctl", "service":
+		switch sub {
+		case "start", "stop", "restart", "reload", "enable", "disable", "mask", "unmask", "daemon-reload", "edit":
+			return true
+		}
+		return false
+	case "sed":
+		for _, f := range fields[idx+1:] {
+			if f == "-i" || strings.HasPrefix(f, "-i") || f == "--in-place" || strings.HasPrefix(f, "--in-place=") {
+				return true
+			}
+		}
+		return false
+	case "sysctl":
+		for _, f := range fields[idx+1:] {
+			if f == "-w" || f == "--write" || f == "-p" || f == "--system" {
+				return true
+			}
+		}
+		return false
+	case "kill", "pkill", "killall", "rm", "mv", "cp", "truncate",
+		"chmod", "chown", "chgrp", "mount", "umount", "vi", "vim", "nano",
+		"tee", "patch", "iptables", "nft", "kubeadm", "crontab",
+		"lvextend", "resize2fs", "mkswap", "swapon", "swapoff":
+		return true
+	}
+	return false
+}
+
+func firstCommandIndex(fields []string) int {
+	for i := 0; i < len(fields); i++ {
+		tok := fields[i]
+		if isEnvAssignment(tok) {
+			continue
+		}
+		tok = strings.TrimLeft(tok, `\({!`)
+		if tok == "" {
+			continue
+		}
+		name := strings.ToLower(path.Base(tok))
+		switch name {
+		case "sudo", "env", "command", "nohup", "time", "nice", "ionice", "exec":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if (flag == "-u" || flag == "-g" || flag == "-n") && i+1 < len(fields) {
+					i++
+				}
+			}
+			continue
+		case "timeout", "watch":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if (flag == "-n" || flag == "-s" || flag == "-k") && i+1 < len(fields) {
+					i++
+				}
+			}
+			if name == "timeout" && i+1 < len(fields) {
+				i++
+			}
+			continue
+		case "xargs":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if (flag == "-I" || flag == "-n" || flag == "-P" || flag == "-d") && i+1 < len(fields) {
+					i++
+				}
+			}
+			continue
+		}
+		return i
+	}
+	return -1
+}
+
+func firstSubcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			if i+1 < len(args) {
+				return strings.ToLower(args[i+1])
+			}
+			return ""
+		}
+		if strings.HasPrefix(a, "-") {
+			// Skip common kubectl/helm flag values like -n ledger or --namespace ledger.
+			if !strings.Contains(a, "=") && (a == "-n" || a == "--namespace" || a == "--context" || a == "--kubeconfig" || a == "-f") && i+1 < len(args) {
+				i++
+			}
+			continue
+		}
+		return strings.ToLower(a)
+	}
+	return ""
 }
 
 // FormatFurtherReading formats a post-pass "Further reading" block for an
