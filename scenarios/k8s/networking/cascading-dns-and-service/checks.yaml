@@ -38,12 +38,15 @@ checks:
   - name: svc-selector-and-endpoints
     kind: command
     command: |
-      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
-      [ "$svc" = 'ClusterIP|{"app":"phoenix-api"}|8080:8080' ] || exit 1
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.sessionAffinity}|{.spec.publishNotReadyAddresses}')
+      case "$svc" in
+        'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false') ;;
+        *) exit 1 ;;
+      esac
       addrs=$(kubectl --request-timeout=20s -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api \
         -o jsonpath='{.items[*].endpoints[*].addresses[*]}')
       [ -n "$addrs" ]
-    message: "Service phoenix-api must select app=phoenix-api on ClusterIP 8080:8080 with ready endpoints"
+    message: "Service phoenix-api must select app=phoenix-api on ClusterIP 8080:8080 (default sessionAffinity/publishNotReadyAddresses) with ready endpoints"
 
   # --- Root cause 2: phoenix-web DNS fixed in place without hostAliases ---
   - name: web-deploy-uid-hash
@@ -80,8 +83,11 @@ checks:
       got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
       want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
       got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      want_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].resources}')
+      got_res=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].resources}')
       init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
       vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
+      extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}')
       host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
       [ "$pol" = "ClusterFirst" ] && [ -z "$ns" ] && [ -z "$ha" ] \
         && [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
@@ -91,8 +97,10 @@ checks:
         && [ "$got_lbl" = "$want_lbl" ] \
         && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
         && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -n "$want_res" ] && [ "$got_res" = "$want_res" ] \
         && [ -z "$init_ctrs" ] \
         && [ -z "$vols" ] \
+        && [ -z "$extras" ] \
         && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
     message: "Deployment phoenix-web must use dnsPolicy: ClusterFirst with no custom nameservers, hostAliases, initContainers, volumes, or host namespaces, and keep its original containers, command, labels, and securityContext"
 

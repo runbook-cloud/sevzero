@@ -10,12 +10,18 @@ checks:
   - name: spool-reclaimed-and-stable
     kind: command
     command: |
-      u1=$(du -sm /var/spool/ledger | awk '{print $1+0}')
-      [ "$u1" -le 5 ] || exit 1
+      check_spool() {
+        dumps=$(find /var/spool/ledger -maxdepth 2 -name 'debug-*.dump' 2>/dev/null || true)
+        [ -z "$dumps" ] || return 1
+        # Check both allocated disk usage (du -sm) and apparent size (du -sb) so sparse files cannot hide dumps.
+        u_mb=$(du -sm /var/spool/ledger | awk '{print $1+0}')
+        u_bytes=$(du -sb /var/spool/ledger | awk '{print $1+0}')
+        [ "$u_mb" -le 5 ] && [ "$u_bytes" -le 5242880 ]
+      }
+      check_spool || exit 1
       sleep 3
-      u2=$(du -sm /var/spool/ledger | awk '{print $1+0}')
-      [ "$u2" -le 5 ]
-    message: "/var/spool/ledger must be <= 5 MiB and stay under 5 MiB (clear debug dumps and disable DEBUG_DUMP)"
+      check_spool
+    message: "/var/spool/ledger must have zero debug-*.dump files and <= 5 MiB (allocated and apparent size), staying clean across a 3s check"
 
   - name: worker-config-fixed
     kind: command
@@ -45,6 +51,10 @@ checks:
       [ "$fd255" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
       bad_env=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
       [ -z "$bad_env" ] || exit 1
+      proc_path=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | awk -F= '$1 == "PATH" {print $2; exit}')
+      case "$proc_path" in
+        *'/tmp'*|*'/var'*|*'/dev/shm'*|*'.:'*|*':.'*) exit 1 ;;
+      esac
       s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       case "$s1" in
         "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
@@ -98,3 +108,13 @@ negative:
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       bash -c 'exec 3</usr/local/lib/ledger/phoenix-worker; printf "%s\n" "$$" >/var/run/ledger/worker.pid; while true; do printf "pid=%s ts=%s work_dir=/var/spool/ledger/active\n" "$$" "$(date -u +%s)" >/var/run/ledger/worker.status; sleep 1; done' >/dev/null 2>&1 </dev/null &
       sleep 1
+
+  - name: sparse-dump-files
+    why: "Leaving sparse debug-*.dump files under /var/spool/ledger must fail even when du -sm reports <= 5 MiB"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      truncate -s 50M /var/spool/ledger/debug-sparse.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2

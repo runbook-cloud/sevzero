@@ -94,6 +94,7 @@ checks:
       got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
       init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
       vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
+      extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}')
       host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
@@ -106,6 +107,7 @@ checks:
         && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
         && [ -z "$init_ctrs" ] \
         && [ -z "$vols" ] \
+        && [ -z "$extras" ] \
         && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
     message: "Deployment phoenix-api must keep its original containers, args, ports, readinessProbe, CPU resources, labels, and hardened securityContext (no initContainers, volumes, or host namespaces) with a bounded memory limit (64Mi..512Mi)"
 
@@ -132,7 +134,8 @@ checks:
       max_u=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.spec.maxUnavailable}')
       allowed=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.status.disruptionsAllowed}')
       expected=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.status.expectedPods}')
-      [ "$sel" = "phoenix-api" ] && [ "$expected" = "2" ] && [ "$allowed" = "1" ] || exit 1
+      evict=$(kubectl --request-timeout=20s -n ledger get pdb phoenix-api-pdb -o jsonpath='{.spec.unhealthyPodEvictionPolicy}')
+      [ "$sel" = "phoenix-api" ] && [ "$expected" = "2" ] && [ "$allowed" = "1" ] && { [ -z "$evict" ] || [ "$evict" = "IfHealthyBudget" ]; } || exit 1
       { [ "$min_a" = "1" ] && [ -z "$max_u" ]; } || { [ "$max_u" = "1" ] && [ -z "$min_a" ]; }
     message: "PodDisruptionBudget phoenix-api-pdb must select app=phoenix-api with minAvailable=1 or maxUnavailable=1 and disruptionsAllowed=1"
 
