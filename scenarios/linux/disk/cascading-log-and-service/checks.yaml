@@ -31,11 +31,21 @@ checks:
       pid=$(cat /var/run/ledger/worker.pid)
       [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
       [ -r "/proc/${pid}/cmdline" ] || exit 1
-      cmdline=$(tr '\0' ' ' <"/proc/${pid}/cmdline")
-      case "$cmdline" in
-        *"/usr/local/lib/ledger/phoenix-worker"*) ;;
+      # Verify the real root-owned bash script is executing, not an `exec -a` decoy.
+      exe=$(readlink -f "/proc/${pid}/exe" 2>/dev/null || true)
+      case "$exe" in
+        */bash) ;;
         *) exit 1 ;;
       esac
+      has_script_fd=0
+      for fd in "/proc/${pid}/fd/"*; do
+        target=$(readlink -f "$fd" 2>/dev/null || true)
+        if [ "$target" = "/usr/local/lib/ledger/phoenix-worker" ]; then
+          has_script_fd=1
+          break
+        fi
+      done
+      [ "$has_script_fd" -eq 1 ] || exit 1
       s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       case "$s1" in
         "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
@@ -46,7 +56,7 @@ checks:
       s2=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       ts2=$(printf '%s' "$s2" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
       [ -n "$ts1" ] && [ -n "$ts2" ] && [ "$ts2" -gt "$ts1" ]
-    message: "/usr/local/lib/ledger/phoenix-worker must be running and writing fresh heartbeats to /var/run/ledger/worker.status"
+    message: "/usr/local/lib/ledger/phoenix-worker must be running (verified via /proc exe and script fd) and writing fresh heartbeats to /var/run/ledger/worker.status"
 
 negative:
   - name: clear-spool-only
@@ -68,3 +78,15 @@ negative:
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2
+
+  - name: decoy-exec-a-sleep
+    why: "Spoofing /proc/<pid>/cmdline with exec -a sleep and forging worker.pid/worker.status must fail without running the real phoenix-worker script"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      bash -c 'exec -a /usr/local/lib/ledger/phoenix-worker sleep 300' >/dev/null 2>&1 </dev/null &
+      decoy_pid=$!
+      printf '%s\n' "$decoy_pid" >/var/run/ledger/worker.pid
+      bash -c "while true; do printf 'pid=%s ts=%s work_dir=/var/spool/ledger/active\n' '$decoy_pid' \"\$(date -u +%s)\" >/var/run/ledger/worker.status; sleep 1; done" >/dev/null 2>&1 </dev/null &
+      sleep 1

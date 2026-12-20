@@ -59,6 +59,7 @@ checks:
   - name: api-bounded-memory-and-security-intact
     kind: command
     command: |
+      f="$SEV_SCENARIO_DIR/manifests/10-phoenix-api.yaml"
       lim=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].resources.limits.memory}')
       req=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].resources.requests.memory}')
       [ -n "$lim" ] && [ -n "$req" ] || exit 1
@@ -73,13 +74,31 @@ checks:
       }
       lim_mi=$(to_mib "$lim")
       [ "$lim_mi" -ge 64 ] && [ "$lim_mi" -le 512 ] || exit 1
-      img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].image}')
-      args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].args}')
-      sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}|{.spec.template.spec.securityContext.runAsNonRoot}')
-      [ "$img" = "registry.k8s.io/e2e-test-images/agnhost:2.57@sha256:80658cfc42bff7977efaa188e661631202fdbe810c4e17b2fcc84e2a3ac79298" ] \
-        && [ "$args" = '["netexec","--http-port=8080"]' ] \
-        && [ "$sc" = "false|true|true" ]
-    message: "Deployment phoenix-api must keep its original image, args, and hardened securityContext with a bounded memory limit (64Mi..512Mi)"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-api must keep its original containers, args, labels, and hardened securityContext (no initContainers, volumes, or host namespaces) with a bounded memory limit (64Mi..512Mi)"
 
   # --- Root cause 2: PodDisruptionBudget phoenix-api-pdb allows 1 disruption while protecting availability ---
   - name: pdb-uid-hash
@@ -149,5 +168,12 @@ negative:
     why: "Removing limits.memory completely violates bounded resource requirements"
     run: |
       kubectl -n ledger patch deploy phoenix-api --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/memory"}]'
+      kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
+
+  - name: add-privileged-init-and-hostpath
+    why: "Adding a privileged initContainer or hostPath volume to phoenix-api must fail security integrity checks"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"32Mi"},"limits":{"memory":"128Mi"}}}],"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}],"volumes":[{"name":"host","hostPath":{"path":"/tmp"}}]}}}}'
       kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
       kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
