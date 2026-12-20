@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
+### Added
+
+- Local-only runbook export via `sev review --export-runbook [--out <path>]` (`internal/history/runbook.go`, `cmd/sev/review.go`): exports passed sessions as Markdown with symptoms, troubleshooting commands, and a strictly allowlisted read-only verification checklist. Enforces passed-session gating, no-clobber `--out`, refusal to write inside `~/.kube`, dynamic Markdown backtick fencing, and read-only command filtering (rejecting shell expansions, mutating flags, and `~/.kube/config` references).
+- Two flagship real-incident replay `fix` scenarios:
+  - `k8s/control-plane/telemetry-api-storm` (modeled on the 2024-12-11 OpenAI Kubernetes API server control-plane overload from a telemetry DaemonSet rollout) with declarative `checks.yaml` and `negative:` shortcut tests.
+  - `k8s/networking/networkd-flushes-cilium-routes` (modeled on the 2023-03-08 Datadog `systemd-networkd` route-flush outage against Cilium CNI, running on the single-node Lima VM runtime `runtime: vm`).
+- Two `kind`-native Cilium `fix` scenarios: `k8s/networking/cilium-l7-policy-mismatch` (L7 HTTP policy enforcement via Cilium Envoy) and `k8s/networking/cilium-fqdn-dns-blocked` (L7 DNS visibility for `toFQDNs` egress rules), bringing the catalog to 173 scenarios.
+- Weekly macOS Lima VM CI validation workflow (`.github/workflows/vm-validate.yml`) on `macos-15` (Apple `vz`) with `workflow_dispatch` single-scenario targeting.
+
+### Fixed
+
+- Hardened `.github/workflows/auto-merge.yml` with job-scoped `concurrency` and an explicit `enqueuePullRequest` GraphQL call when a PR is already `CLEAN` on maintainer approval, preventing approved PRs from stalling outside the merge queue.
+- Fixed `README.md` Markdown list rendering where leading HTML generator comments triggered GFM HTML-block parsing, and compacted the Commands table.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added
@@ -145,7 +161,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offline `check.sh` test harness (`hack/offline-checks/run.sh`) and affected-only CI validation (`sev validate --since`).
 - Release workflow with cross-platform archives (`darwin`/`linux`, `amd64`/`arm64`), SHA-256 checksums, and SLSA build provenance attestation.
 
-[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/runbook-cloud/sevzero/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/runbook-cloud/sevzero/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/runbook-cloud/sevzero/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/runbook-cloud/sevzero/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/runbook-cloud/sevzero/compare/v0.4.1...v1.0.0
