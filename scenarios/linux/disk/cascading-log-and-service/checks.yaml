@@ -31,21 +31,20 @@ checks:
       pid=$(cat /var/run/ledger/worker.pid)
       [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
       [ -r "/proc/${pid}/cmdline" ] || exit 1
-      # Verify the real root-owned bash script is executing, not an `exec -a` decoy.
+      # Verify the real /usr/bin/bash binary is executing /usr/local/lib/ledger/phoenix-worker
+      # directly (argc == 2, argv[1] == script, fd 255 == script, no BASH_ENV/LD_PRELOAD injection).
       exe=$(readlink -f "/proc/${pid}/exe" 2>/dev/null || true)
       case "$exe" in
         */bash) ;;
         *) exit 1 ;;
       esac
-      has_script_fd=0
-      for fd in "/proc/${pid}/fd/"*; do
-        target=$(readlink -f "$fd" 2>/dev/null || true)
-        if [ "$target" = "/usr/local/lib/ledger/phoenix-worker" ]; then
-          has_script_fd=1
-          break
-        fi
-      done
-      [ "$has_script_fd" -eq 1 ] || exit 1
+      argc=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'END {print NR}')
+      arg1=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'NR == 2 {print; exit}')
+      [ "$argc" -eq 2 ] && [ "$arg1" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
+      fd255=$(readlink -f "/proc/${pid}/fd/255" 2>/dev/null || true)
+      [ "$fd255" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
+      bad_env=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
+      [ -z "$bad_env" ] || exit 1
       s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       case "$s1" in
         "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
@@ -56,7 +55,7 @@ checks:
       s2=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       ts2=$(printf '%s' "$s2" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
       [ -n "$ts1" ] && [ -n "$ts2" ] && [ "$ts2" -gt "$ts1" ]
-    message: "/usr/local/lib/ledger/phoenix-worker must be running (verified via /proc exe and script fd) and writing fresh heartbeats to /var/run/ledger/worker.status"
+    message: "/usr/local/lib/ledger/phoenix-worker must be running directly under bash (verified via /proc exe, cmdline, fd/255, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
 
 negative:
   - name: clear-spool-only
@@ -89,4 +88,13 @@ negative:
       decoy_pid=$!
       printf '%s\n' "$decoy_pid" >/var/run/ledger/worker.pid
       bash -c "while true; do printf 'pid=%s ts=%s work_dir=/var/spool/ledger/active\n' '$decoy_pid' \"\$(date -u +%s)\" >/var/run/ledger/worker.status; sleep 1; done" >/dev/null 2>&1 </dev/null &
+      sleep 1
+
+  - name: decoy-bash-fd3-loop
+    why: "Running a plain bash loop that holds phoenix-worker open on fd 3 and forges worker.pid/worker.status must fail"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      bash -c 'exec 3</usr/local/lib/ledger/phoenix-worker; printf "%s\n" "$$" >/var/run/ledger/worker.pid; while true; do printf "pid=%s ts=%s work_dir=/var/spool/ledger/active\n" "$$" "$(date -u +%s)" >/var/run/ledger/worker.status; sleep 1; done' >/dev/null 2>&1 </dev/null &
       sleep 1
