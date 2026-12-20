@@ -93,6 +93,7 @@ var (
 		".github/workflows/release.yml":        true,
 		".github/workflows/scorecard.yml":      true,
 		".github/workflows/scorecard-gate.yml": true,
+		".github/workflows/vm-validate.yml":    true,
 	}
 )
 

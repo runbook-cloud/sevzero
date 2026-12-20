@@ -380,3 +380,14 @@ the same shortcuts as `check.sh`:
   `hostPath` and added capabilities anywhere in the pod spec. Each such
   shortcut becomes a `negative:` entry (`networking/dns-retry-storm`,
   PR 162).
+- **Grade the effect of a policy object, not its subject.** A schema, policy
+  or rule that must be edited is graded on what it now does to the
+  workload: for a FlowSchema, that its rules still match the workload's
+  requests and that the workload lands in the intended priority level; for a
+  Cilium policy, that the exact name or path the workload uses is allowed.
+  A subject match with empty rules, a raised precedence, or an unrelated
+  `matchName` passes a check that reads only the subject or the field's
+  presence. A caller's log line is never the only evidence when the trainee
+  can `kubectl exec` into the caller (`control-plane/telemetry-api-storm`,
+  PR 168; `networking/cilium-l7-policy-mismatch`,
+  `networking/cilium-fqdn-dns-blocked`, PR 170).

@@ -1,0 +1,77 @@
+name: vm-validate
+
+on:
+  schedule:
+    - cron: "0 5 * * 0"
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Optional runtime: vm scenario ID to validate (empty validates all VM scenarios)"
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: vm-validate
+  cancel-in-progress: false
+
+env:
+  GOTOOLCHAIN: local
+
+jobs:
+  validate-vm:
+    name: sev validate (runtime=vm)
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          check-latest: true
+      - name: Install Lima
+        run: |
+          set -euo pipefail
+          brew install lima
+          limactl --version
+      - name: Build sev
+        run: make build
+      - name: Validate VM scenarios
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          if [ -n "$SCENARIO" ]; then
+            matched=$(bin/sev validate --runtime vm --list "$SCENARIO")
+            if [ -z "$matched" ]; then
+              echo "FAIL: $SCENARIO is not a runtime: vm scenario" >&2
+              exit 1
+            fi
+            bin/sev validate --runtime vm "$SCENARIO"
+          else
+            bin/sev validate --all --runtime vm
+          fi
+      - name: Clean up leftover Lima instances
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -x bin/sev ]; then
+            bin/sev stop --all || true
+          fi
+          if command -v limactl >/dev/null 2>&1; then
+            leftover=$(limactl list --json 2>/dev/null | jq -r '.name // empty' | grep '^sev-' || true)
+            if [ -n "$leftover" ]; then
+              echo "Cleaning up leftover Lima instances:"
+              echo "$leftover"
+              while IFS= read -r name; do
+                [ -n "$name" ] || continue
+                limactl delete --force "$name" || true
+              done <<< "$leftover"
+            fi
+          fi

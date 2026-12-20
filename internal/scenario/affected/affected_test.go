@@ -145,6 +145,7 @@ func TestSelect(t *testing.T) {
 				".github/workflows/factory-docs.yml",
 				".github/workflows/scorecard.yml",
 				".github/workflows/release.yml",
+				".github/workflows/vm-validate.yml",
 			},
 		},
 		{

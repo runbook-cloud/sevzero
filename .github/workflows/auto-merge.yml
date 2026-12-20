@@ -6,10 +6,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: auto-merge-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   enable-auto-merge:
     name: Enable auto-merge on maintainer approval
@@ -21,6 +17,9 @@ jobs:
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    concurrency:
+      group: auto-merge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     permissions:
       contents: write
       pull-requests: write
@@ -33,3 +32,9 @@ jobs:
         run: |
           set -euo pipefail
           gh pr merge --auto --squash "$PR_NUMBER"
+          pr_id=$(gh pr view "$PR_NUMBER" --json id --jq .id)
+          state=$(gh pr view "$PR_NUMBER" --json mergeStateStatus --jq .mergeStateStatus)
+          if [ "$state" = "CLEAN" ]; then
+            # shellcheck disable=SC2016
+            gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{state}}}' -f id="$pr_id" || true
+          fi

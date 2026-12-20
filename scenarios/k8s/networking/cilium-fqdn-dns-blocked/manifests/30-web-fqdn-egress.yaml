@@ -1,0 +1,28 @@
+# Broken policy: allows DNS on port 53 to kube-dns and HTTP on TCP 8080 to
+# api.partner.internal via toFQDNs, but omits rules.dns on the port-53 rule.
+# Without L7 DNS visibility, Cilium's DNS proxy never learns the resolved IP
+# for api.partner.internal, so HTTP egress is silently dropped.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: web-fqdn-egress
+  namespace: ledger
+spec:
+  endpointSelector:
+    matchLabels:
+      app: phoenix-web
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: ANY
+    - toFQDNs:
+        - matchName: "api.partner.internal"
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

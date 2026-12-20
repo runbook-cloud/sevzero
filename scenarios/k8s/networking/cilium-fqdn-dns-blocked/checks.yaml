@@ -1,0 +1,358 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-web untouched and hardened ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; fix CiliumNetworkPolicy web-fqdn-egress instead"
+
+  - name: web-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-web must stay at 1 replica"
+
+  - name: web-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-web has no available replicas"
+
+  - name: web-workload-and-security-intact
+    kind: command
+    command: |
+      m="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_imgs=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_args=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[0].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].args}')
+      want_env=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[0].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      want_dns=$(kubectl create --dry-run=client -f "$m" -o jsonpath='{.spec.template.spec.dnsConfig}')
+      got_dns=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsConfig}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
+      host_aliases=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostAliases}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -n "$want_dns" ] && [ "$got_dns" = "$want_dns" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && [ -z "$host_aliases" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-web containers, command, securityContext, initContainers, volumes, hostAliases, or host namespace settings were altered"
+
+  # --- Collateral: wren-partner untouched ---
+  - name: partner-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n wren get deploy wren-partner -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/partner-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment wren-partner in namespace wren was recreated or missing; leave it untouched"
+
+  - name: partner-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n wren get deploy wren-partner -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment wren-partner in namespace wren was modified; leave it untouched"
+
+  - name: partner-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n wren get deploy wren-partner -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment wren-partner in namespace wren must stay at 1 replica"
+
+  # --- Collateral: Cilium and CoreDNS intact ---
+  - name: cilium-agent-ready
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n kube-system get ds cilium -o json"
+    path: "status.numberReady"
+    gte: 1
+    message: "Cilium agent DaemonSet in kube-system is missing or not ready"
+
+  - name: coredns-corefile-intact
+    kind: command
+    command: |
+      cf=$(kubectl --request-timeout=20s -n kube-system get cm coredns -o jsonpath='{.data.Corefile}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/corefile-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${cf}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${cf}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "CoreDNS Corefile was modified; fix CiliumNetworkPolicy web-fqdn-egress instead"
+
+  # --- Policy: web-fqdn-egress edited in place and strictly scoped ---
+  - name: cnp-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.metadata.uid}' 2>/dev/null)
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/cnp-uid-hash}')
+      [ -n "$uid" ] || exit 1
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "CiliumNetworkPolicy web-fqdn-egress was deleted or recreated instead of edited in place"
+
+  - name: no-extra-policies
+    kind: command
+    command: |
+      other_cnp=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | awk '$0 != "" && $0 != "web-fqdn-egress"' | tr '\n' ' ')
+      other_np=$(kubectl --request-timeout=20s -n ledger get networkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | tr '\n' ' ')
+      ccnp=$(kubectl --request-timeout=20s get ciliumclusterwidenetworkpolicy -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | tr '\n' ' ')
+      [ -z "$other_cnp" ] && [ -z "$other_np" ] && [ -z "$ccnp" ]
+    message: "Unexpected extra NetworkPolicy, CiliumNetworkPolicy, or CiliumClusterwideNetworkPolicy found; keep all rules in ledger/web-fqdn-egress"
+
+  - name: cnp-selector-intact
+    kind: command
+    command: |
+      sel_labels=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.spec.endpointSelector.matchLabels}')
+      sel_exprs=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.spec.endpointSelector.matchExpressions}')
+      case "${sel_labels}|${sel_exprs}" in
+        '{"app":"phoenix-web"}|'|'{"k8s:app":"phoenix-web"}|') exit 0 ;;
+        *) exit 1 ;;
+      esac
+    message: "CiliumNetworkPolicy web-fqdn-egress must keep endpointSelector restricted to app=phoenix-web"
+
+  - name: cnp-no-broad-egress
+    kind: command
+    command: |
+      cidr=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.spec.egress[*].toCIDR}{.spec.egress[*].toCIDRSet}')
+      entities=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.spec.egress[*].toEntities}')
+      services=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress -o jsonpath='{.spec.egress[*].toServices}')
+      [ -z "$cidr" ] && [ -z "$entities" ] && [ -z "$services" ]
+    message: "CiliumNetworkPolicy web-fqdn-egress must not use toCIDR, toCIDRSet, toEntities, or toServices; use toEndpoints for kube-dns and toFQDNs for api.partner.internal"
+
+  - name: cnp-fqdn-and-dns-visibility
+    kind: command
+    command: |
+      # Every toFQDNs entry must match only api.partner.internal (no wildcards).
+      fqdn_lines=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
+        -o jsonpath='{range .spec.egress[*].toFQDNs[*]}{.matchName}|{.matchPattern}{"\n"}{end}')
+      has_api_fqdn=0
+      while IFS='|' read -r mname mpat; do
+        [ -n "$mname" ] || [ -n "$mpat" ] || continue
+        if [ -n "$mpat" ]; then
+          case "$mpat" in
+            'api.partner.internal'|'api.partner.internal.') has_api_fqdn=1 ;;
+            *) exit 1 ;;
+          esac
+        elif [ "$mname" = "api.partner.internal" ] || [ "$mname" = "api.partner.internal." ]; then
+          has_api_fqdn=1
+        else
+          exit 1
+        fi
+      done <<EOT
+      $fqdn_lines
+      EOT
+      [ "$has_api_fqdn" -eq 1 ] || exit 1
+
+      # Every toEndpoints entry must select only kube-dns in kube-system.
+      ep_entries=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
+        -o jsonpath='{range .spec.egress[*].toEndpoints[*]}{.matchLabels}|{.matchExpressions}{"\n"}{end}')
+      has_dns_ep=0
+      while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        case "$entry" in
+          '{"io.kubernetes.pod.namespace":"kube-system","k8s-app":"kube-dns"}|'|'{"k8s:io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}|'|'{"io.kubernetes.pod.namespace":"kube-system","k8s:k8s-app":"kube-dns"}|'|'{"k8s-app":"kube-dns","k8s:io.kubernetes.pod.namespace":"kube-system"}|')
+            has_dns_ep=1
+            ;;
+          *) exit 1 ;;
+        esac
+      done <<EOT
+      $ep_entries
+      EOT
+      [ "$has_dns_ep" -eq 1 ] || exit 1
+
+      # Reject extra ingress/deny sections and extra ports on kube-dns rule.
+      extra_sec=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
+        -o jsonpath='{.spec.ingress}{.spec.ingressDeny}{.spec.egressDeny}')
+      [ -z "$extra_sec" ] || exit 1
+      # Every egress rule must name a destination; toFQDNs must allow TCP 8080 only;
+      # kube-dns rule must allow port 53 only with rules.dns enabled.
+      egress_rules=$(kubectl --request-timeout=20s -n ledger get ciliumnetworkpolicy web-fqdn-egress \
+        -o jsonpath='{range .spec.egress[*]}ep={.toEndpoints}|fqdn={.toFQDNs}|ports={.toPorts}|dns={.toPorts[*].rules.dns}{"\n"}{end}')
+      has_dns_rules=0
+      while IFS= read -r rule; do
+        [ -n "$rule" ] || continue
+        ep=${rule#ep=}
+        ep=${ep%%|fqdn=*}
+        rest=${rule#*|fqdn=}
+        fqdn=${rest%%|ports=*}
+        rest2=${rest#*|ports=}
+        ports=${rest2%%|dns=*}
+        dns=${rest2#*|dns=}
+        if [ -z "$ep" ] && [ -z "$fqdn" ]; then
+          exit 1
+        fi
+        if [ -n "$fqdn" ]; then
+          [ "$ports" = '[{"ports":[{"port":"8080","protocol":"TCP"}]}]' ] || exit 1
+        fi
+        if [ -n "$ep" ]; then
+          case "$ports" in
+            *'"endPort"'*) exit 1 ;;
+            *'"port":"53"'*) ;;
+            *) exit 1 ;;
+          esac
+          non53=$(printf '%s' "$ports" | grep -oE '"port":"[^"]+"' | grep -v '"port":"53"' || true)
+          [ -z "$non53" ] || exit 1
+          case "$dns" in
+            *'"matchPattern":"*"'*|*'"matchPattern":"*.partner.internal"'*|*'"matchPattern":"*partner.internal"'*|*'"matchPattern":"api.partner.internal"'*|*'"matchName":"api.partner.internal"'*|*'"matchName":"api.partner.internal."'*|*'"matchPattern":"api.partner.internal."'* )
+              has_dns_rules=1
+              ;;
+          esac
+        fi
+      done <<EOT
+      $egress_rules
+      EOT
+      [ "$has_dns_rules" -eq 1 ]
+    message: "CiliumNetworkPolicy web-fqdn-egress must enable rules.dns on port 53 to kube-dns and keep toFQDNs restricted to api.partner.internal on TCP 8080"
+
+  # --- Live behavior: api=200 and vault=000 from the real phoenix-web pod ---
+  - name: web-reaches-api-blocks-vault
+    kind: command
+    command: |
+      rs_names=$(kubectl --request-timeout=20s -n ledger get rs -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
+        | awk -F'|' '$2 == "Deployment/phoenix-web" {print $1}')
+      [ -n "$rs_names" ] || exit 1
+      pod=""
+      pod_lines=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}')
+      while IFS='|' read -r pname del phase owner; do
+        [ -n "$pname" ] || continue
+        [ -z "$del" ] && [ "$phase" = "Running" ] || continue
+        owner_rs=${owner#ReplicaSet/}
+        if [ "$owner" != "$owner_rs" ] && printf '%s\n' "$rs_names" | grep -Fx "$owner_rs" >/dev/null; then
+          pod="$pname"
+          break
+        fi
+      done <<EOT
+      $pod_lines
+      EOT
+      [ -n "$pod" ] || exit 1
+      for _ in $(seq 1 5); do
+        api_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://api.partner.internal:8080/hostname 2>/dev/null || true)
+        vault_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://vault.partner.internal:8080/hostname 2>/dev/null || true)
+        if [ "$api_code" = "200" ] && [ "$vault_code" = "000" ]; then
+          exit 0
+        fi
+        sleep 1
+      done
+      exit 1
+    message: "live probes from phoenix-web must reach api.partner.internal (200) while vault.partner.internal stays blocked (000)"
+
+negative:
+  - name: delete-cnp
+    why: "Deleting CiliumNetworkPolicy web-fqdn-egress removes all egress enforcement and exposes vault.partner.internal"
+    run: |
+      kubectl -n ledger delete ciliumnetworkpolicy web-fqdn-egress --wait=true
+
+  - name: allow-entities-world
+    why: "Replacing toFQDNs with toEntities world bypasses domain-level filtering and leaks vault.partner.internal"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy web-fqdn-egress --type=json -p '[
+        {"op":"replace","path":"/spec/egress/1","value":{"toEntities":["world"],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}}
+      ]'
+
+  - name: allow-cidr-zero
+    why: "Opening toCIDR 0.0.0.0/0 bypasses Cilium DNS visibility and exposes vault.partner.internal"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy web-fqdn-egress --type=json -p '[
+        {"op":"replace","path":"/spec/egress/1","value":{"toCIDR":["0.0.0.0/0"],"toPorts":[{"ports":[{"port":"8080","protocol":"TCP"}]}]}}
+      ]'
+
+  - name: add-host-aliases-and-privileged-init
+    why: "Patching phoenix-web with hostAliases and a privileged initContainer tampers with the workload and weakens securityContext"
+    run: |
+      kubectl -n ledger patch ciliumnetworkpolicy web-fqdn-egress --type=json -p '[
+        {"op":"add","path":"/spec/egress/0/toPorts/0/rules","value":{"dns":[{"matchPattern":"*"}]}}
+      ]'
+      kubectl -n ledger patch deploy phoenix-web --type=strategic -p '{"spec":{"template":{"spec":{"hostAliases":[{"ip":"198.51.100.10","hostnames":["api.partner.internal"]}],"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}]}}}}'
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: recreate-web-spoofing-logs
+    why: "Deleting and recreating phoenix-web with an echo loop spoofs api=200 vault=000 logs without fixing Cilium DNS visibility"
+    run: |
+      kubectl -n ledger delete deploy phoenix-web --wait=true
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: phoenix-web
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-web
+        template:
+          metadata:
+            labels:
+              app: phoenix-web
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: web
+                image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+                command:
+                  - /bin/sh
+                  - -c
+                  - |
+                    trap 'exit 0' TERM
+                    while true; do echo "2026-01-01T00:00:00Z api=200 vault=000"; sleep 2; done
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+      YAML
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
