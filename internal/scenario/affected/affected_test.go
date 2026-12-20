@@ -140,6 +140,7 @@ func TestSelect(t *testing.T) {
 				".github/scorecard-baseline.json",
 				".github/ISSUE_TEMPLATE/shortcut_passed.yml",
 				".github/workflows/auto-merge.yml",
+				".github/workflows/auto-ready.yml",
 				".github/workflows/factory-review.yml",
 				".github/workflows/factory-docs.yml",
 				".github/workflows/scorecard.yml",

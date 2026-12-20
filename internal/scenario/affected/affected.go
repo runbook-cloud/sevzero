@@ -84,6 +84,7 @@ var (
 		".github/dependabot.yml":               true,
 		".github/scorecard-baseline.json":      true,
 		".github/workflows/auto-merge.yml":     true,
+		".github/workflows/auto-ready.yml":     true,
 		".github/workflows/codeql.yml":         true,
 		".github/workflows/factory-build.yml":  true,
 		".github/workflows/factory-docs.yml":   true,
