@@ -38,15 +38,28 @@ checks:
   - name: svc-selector-and-endpoints
     kind: command
     command: |
-      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.sessionAffinity}|{.spec.publishNotReadyAddresses}')
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.sessionAffinity}|{.spec.publishNotReadyAddresses}|{.spec.internalTrafficPolicy}')
+      extras=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.externalIPs}{.spec.externalName}{.spec.loadBalancerSourceRanges}')
+      [ -z "$extras" ] || exit 1
       case "$svc" in
-        'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false') ;;
+        'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|') ;;
         *) exit 1 ;;
       esac
       addrs=$(kubectl --request-timeout=20s -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api \
         -o jsonpath='{.items[*].endpoints[*].addresses[*]}')
       [ -n "$addrs" ]
-    message: "Service phoenix-api must select app=phoenix-api on ClusterIP 8080:8080 (default sessionAffinity/publishNotReadyAddresses) with ready endpoints"
+    message: "Service phoenix-api must select app=phoenix-api on ClusterIP 8080:8080 (default traffic/session settings, no externalIPs) with ready endpoints"
+
+  - name: no-stray-pods
+    kind: command
+    command: |
+      pods=$(kubectl --request-timeout=20s -n ledger get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""')
+      count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+      bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
+      [ "$count" -eq 2 ] && [ -z "$bad" ]
+    message: "Expected exactly the 2 Running Deployment pods in ledger (phoenix-api + phoenix-web, no stray pods)"
 
   # --- Root cause 2: phoenix-web DNS fixed in place without hostAliases ---
   - name: web-deploy-uid-hash
@@ -149,3 +162,10 @@ negative:
       kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"}]'
       kubectl -n ledger patch deploy phoenix-web --type=strategic -p '{"spec":{"template":{"spec":{"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}],"volumes":[{"name":"host","hostPath":{"path":"/tmp"}}]}}}}'
       kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+
+  - name: svc-external-ips-and-local-traffic
+    why: "Adding externalIPs or switching internalTrafficPolicy to Local on svc/phoenix-api must fail Service integrity checks"
+    run: |
+      kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"}]'
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"},"externalIPs":["203.0.113.7"],"internalTrafficPolicy":"Local"}}'

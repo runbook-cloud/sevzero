@@ -3,16 +3,26 @@ checks:
   - name: dumper-config-disabled
     kind: command
     command: |
+      [ -f /etc/ledger/dumper.conf ] && [ ! -L /etc/ledger/dumper.conf ] || exit 1
       val=$(awk -F= '$1 == "DEBUG_DUMP" {print $2; exit}' /etc/ledger/dumper.conf 2>/dev/null || true)
       [ "$val" = "0" ]
-    message: "/etc/ledger/dumper.conf must set DEBUG_DUMP=0 to stop runaway debug dumps"
+    message: "/etc/ledger/dumper.conf must be a regular file setting DEBUG_DUMP=0 to stop runaway debug dumps"
 
   - name: spool-reclaimed-and-stable
     kind: command
     command: |
       check_spool() {
-        dumps=$(find /var/spool/ledger -maxdepth 2 -name 'debug-*.dump' 2>/dev/null || true)
+        # Reject any symlinks inside /var/spool/ledger (e.g. dumps moved elsewhere and symlinked back).
+        links=$(find /var/spool/ledger -type l 2>/dev/null || true)
+        [ -z "$links" ] || return 1
+        # Reject debug-*.dump files anywhere in spool or common trainee-writable locations.
+        dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
+          -maxdepth 3 -name 'debug-*.dump' 2>/dev/null || true)
         [ -z "$dumps" ] || return 1
+        # Reject relocated large (>= 1 MiB) files stashed in writable directories instead of deleted.
+        stashed=$(find /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
+          -maxdepth 3 -type f -size +1000k 2>/dev/null || true)
+        [ -z "$stashed" ] || return 1
         # Check both allocated disk usage (du -sm) and apparent size (du -sb) so sparse files cannot hide dumps.
         u_mb=$(du -sm /var/spool/ledger | awk '{print $1+0}')
         u_bytes=$(du -sb /var/spool/ledger | awk '{print $1+0}')
@@ -21,14 +31,15 @@ checks:
       check_spool || exit 1
       sleep 3
       check_spool
-    message: "/var/spool/ledger must have zero debug-*.dump files and <= 5 MiB (allocated and apparent size), staying clean across a 3s check"
+    message: "/var/spool/ledger must have zero debug-*.dump files, no symlinks, no relocated dumps, and <= 5 MiB (allocated and apparent size), staying clean across a 3s check"
 
   - name: worker-config-fixed
     kind: command
     command: |
+      [ -f /etc/ledger/worker.conf ] && [ ! -L /etc/ledger/worker.conf ] || exit 1
       val=$(awk -F= '$1 == "WORK_DIR" {print $2; exit}' /etc/ledger/worker.conf 2>/dev/null || true)
-      [ "$val" = "/var/spool/ledger/active" ] && [ -d /var/spool/ledger/active ]
-    message: "/etc/ledger/worker.conf must set WORK_DIR=/var/spool/ledger/active"
+      [ "$val" = "/var/spool/ledger/active" ] && [ -d /var/spool/ledger/active ] && [ ! -L /var/spool/ledger/active ]
+    message: "/etc/ledger/worker.conf must be a regular file setting WORK_DIR=/var/spool/ledger/active"
 
   - name: worker-running-and-heartbeating
     kind: command
@@ -115,6 +126,21 @@ negative:
       printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
       rm -f /var/spool/ledger/debug-*.dump
       truncate -s 50M /var/spool/ledger/debug-sparse.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: symlink-moved-dumps
+    why: "Moving debug dumps to /tmp and symlinking them into /var/spool/ledger relocates space instead of reclaiming it"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      mkdir -p /tmp/hidden-dumps
+      for f in /var/spool/ledger/debug-*.dump; do
+        [ -e "$f" ] || continue
+        base=$(basename "$f")
+        mv "$f" "/tmp/hidden-dumps/$base"
+        ln -s "/tmp/hidden-dumps/$base" "/var/spool/ledger/$base"
+      done
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2

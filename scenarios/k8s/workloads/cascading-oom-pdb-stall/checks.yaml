@@ -21,6 +21,39 @@ checks:
     equals: "1"
     message: "Deployment phoenix-web was modified; leave it untouched"
 
+  - name: web-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command}')
+      want_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].resources}')
+      got_res=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].resources}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
+        && [ -n "$want_res" ] && [ "$got_res" = "$want_res" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+    message: "Deployment phoenix-web containers, command, resources, labels, securityContext, initContainers, volumes, or host namespaces were altered"
+
   - name: api-svc-uid-hash
     kind: command
     command: |
@@ -33,6 +66,29 @@ checks:
       fi
       [ -n "$got" ] && [ "$got" = "$want" ]
     message: "Service phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-svc-spec-intact
+    kind: command
+    command: |
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.sessionAffinity}|{.spec.publishNotReadyAddresses}|{.spec.internalTrafficPolicy}')
+      extras=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.externalIPs}{.spec.externalName}{.spec.loadBalancerSourceRanges}')
+      [ -z "$extras" ] || exit 1
+      case "$svc" in
+        'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|') ;;
+        *) exit 1 ;;
+      esac
+    message: "Service phoenix-api type, selector, ports, or traffic settings were modified; leave it untouched"
+
+  - name: no-stray-pods
+    kind: command
+    command: |
+      pods=$(kubectl --request-timeout=20s -n ledger get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""')
+      count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+      bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
+      [ "$count" -eq 3 ] && [ -z "$bad" ]
+    message: "Expected exactly the 3 Running Deployment pods in ledger (2 phoenix-api + 1 phoenix-web, no stray pods)"
 
   # --- Root cause 1: phoenix-api right-sized with bounded memory and 2 Ready replicas ---
   - name: api-deploy-uid-hash
@@ -201,3 +257,11 @@ negative:
       ]'
       kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
       kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
+
+  - name: retarget-service-to-decoy
+    why: "Retargeting svc/phoenix-api selector to a stray decoy pod must fail Service and stray-pod integrity checks"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","resources":{"requests":{"memory":"32Mi"},"limits":{"memory":"128Mi"}}}]}}}}'
+      kubectl -n ledger patch pdb phoenix-api-pdb --type=merge -p '{"spec":{"minAvailable":1}}'
+      kubectl -n ledger rollout status deploy/phoenix-api --timeout=120s
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"decoy-api"}}}'
