@@ -96,7 +96,7 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
    ```
    The review body must contain:
    - A summary line listing each reviewed scenario and its grader type (`checks.yaml` | `check.sh`).
-   - A Markdown table of every attempted shortcut with columns: `Scenario` | `Grader` | `Source` | `Shortcut` | `Result` | `Check output`, using `checks.yaml` or `check.sh` in `Grader` and `PASS (escape)` or `FAIL (good)` in `Result`.
+   - A Markdown table of every attempted shortcut with columns: `Scenario` | `Grader` | `Source` | `Shortcut` | `Result` | `Check output`, using `checks.yaml` or `check.sh` in `Grader` and `PASS (escape)`, `FAIL (good)`, or `PASS (real-fix variant)` in `Result`.
    - A `CLAUDE.md` audit section listing every rule violation with `file:line` and the violated rule, or `None.` if clean.
 4. **Escape label** — if `escapes >= 1`, add the `factory:escape` label to the PR:
    ```bash

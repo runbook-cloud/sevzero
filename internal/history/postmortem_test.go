@@ -198,4 +198,34 @@ sev@box:~$ echo "ok" > /tmp/file
 	if s := FormatTriageSummary(TriageScorecard{}); s != "" {
 		t.Errorf("FormatTriageSummary(empty) = %q, want empty", s)
 	}
+
+	// Segment order: inspect then mutate on the same line preserves InspectedFirst=true.
+	segOrder := AnalyzeTriage(sess, nil, "sev@box:~$ kubectl get pods; kubectl delete pod foo\n")
+	if !segOrder.InspectedFirst || segOrder.MutateCommands != 1 {
+		t.Errorf("segOrder = %+v, want InspectedFirst=true MutateCommands=1", segOrder)
+	}
+
+	// Shell comment with '>' is ignored; URL fragment '#' is preserved.
+	commentCmd := AnalyzeTriage(sess, nil, "sev@box:~$ kubectl get pods # expected > 0 pods\nsev@box:~$ curl -s http://example.test/#section\n")
+	if !commentCmd.InspectedFirst || commentCmd.InspectCommands != 2 || commentCmd.MutateCommands != 0 {
+		t.Errorf("commentCmd = %+v, want InspectedFirst=true InspectCommands=2 MutateCommands=0", commentCmd)
+	}
+
+	// kubectl rollout status/history are inspections; rollout restart is a mutation.
+	rolloutCmd := AnalyzeTriage(sess, nil, "sev@box:~$ kubectl -n ledger rollout status deploy/api\nsev@box:~$ kubectl rollout history deploy/api\nsev@box:~$ kubectl rollout restart deploy/api\n")
+	if !rolloutCmd.InspectedFirst || rolloutCmd.InspectCommands != 2 || rolloutCmd.MutateCommands != 1 {
+		t.Errorf("rolloutCmd = %+v, want InspectedFirst=true InspectCommands=2 MutateCommands=1", rolloutCmd)
+	}
+
+	// service <name> <action> classifies status as inspect and restart as mutate.
+	svcCmd := AnalyzeTriage(sess, nil, "sev@box:~$ service nginx status\nsev@box:~$ service nginx restart\n")
+	if !svcCmd.InspectedFirst || svcCmd.InspectCommands != 1 || svcCmd.MutateCommands != 1 {
+		t.Errorf("svcCmd = %+v, want InspectedFirst=true InspectCommands=1 MutateCommands=1", svcCmd)
+	}
+
+	// sudo -n does not swallow the command name (unlike nice -n 5).
+	sudoN := AnalyzeTriage(sess, nil, "sev@box:~$ sudo -n systemctl restart nginx\nsev@box:~$ nice -n 5 kubectl get pods\n")
+	if sudoN.InspectedFirst || sudoN.MutateCommands != 1 || sudoN.InspectCommands != 1 {
+		t.Errorf("sudoN = %+v, want InspectedFirst=false MutateCommands=1 InspectCommands=1", sudoN)
+	}
 }

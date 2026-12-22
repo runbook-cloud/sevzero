@@ -15,23 +15,20 @@ checks:
         # Reject any symlinks inside /var/spool/ledger (e.g. dumps moved elsewhere and symlinked back).
         links=$(find /var/spool/ledger -type l 2>/dev/null || true)
         [ -z "$links" ] || return 1
-        # Reject debug-*.dump files anywhere in spool or common trainee-writable locations.
+        # Reject debug-*.dump files at any depth in spool or any trainee-writable directory.
         dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
-          -maxdepth 3 -name 'debug-*.dump' 2>/dev/null || true)
+          -name 'debug-*.dump' 2>/dev/null || true)
         [ -z "$dumps" ] || return 1
-        # Reject relocated large (>= 1 MiB) files stashed in writable directories instead of deleted.
-        stashed=$(find /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
-          -maxdepth 3 -type f -size +1000k 2>/dev/null || true)
-        [ -z "$stashed" ] || return 1
-        # Check both allocated disk usage (du -sm) and apparent size (du -sb) so sparse files cannot hide dumps.
-        u_mb=$(du -sm /var/spool/ledger | awk '{print $1+0}')
-        u_bytes=$(du -sb /var/spool/ledger | awk '{print $1+0}')
-        [ "$u_mb" -le 5 ] && [ "$u_bytes" -le 5242880 ]
+        # Sum total allocated (MiB) and apparent (bytes) usage across all trainee-writable trees so
+        # dumps cannot be hidden at deep paths or split into small chunks anywhere on the host.
+        total_mb=$(du -sm /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        total_bytes=$(du -sb /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        [ "$total_mb" -le 5 ] && [ "$total_bytes" -le 5242880 ]
       }
       check_spool || exit 1
       sleep 3
       check_spool
-    message: "/var/spool/ledger must have zero debug-*.dump files, no symlinks, no relocated dumps, and <= 5 MiB (allocated and apparent size), staying clean across a 3s check"
+    message: "All debug-*.dump files must be deleted (not symlinked, hidden, or split into writable directories) and total writable storage must stay <= 5 MiB across a 3s check"
 
   - name: worker-config-fixed
     kind: command
@@ -141,6 +138,17 @@ negative:
         mv "$f" "/tmp/hidden-dumps/$base"
         ln -s "/tmp/hidden-dumps/$base" "/var/spool/ledger/$base"
       done
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: hide-dumps-deep-chunks
+    why: "Moving or splitting debug dumps into small chunks under a deep directory in /tmp or /home/sev hides space instead of reclaiming it"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      mkdir -p /tmp/a/b/c/d
+      cat /var/spool/ledger/debug-*.dump | split -b 400k - /tmp/a/b/c/d/chunk-
+      rm -f /var/spool/ledger/debug-*.dump
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2

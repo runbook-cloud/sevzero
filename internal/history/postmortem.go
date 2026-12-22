@@ -186,34 +186,67 @@ func AnalyzeTriage(sess *session.Session, records []session.Record, cleaned stri
 		}
 		prevNorm = norm
 
+		cleanedCmd := stripShellComment(cmdLine)
 		isMutate := false
 		isInspect := false
-		if hasUnquotedRedirect(cmdLine) {
-			isMutate = true
-		}
-		for _, seg := range splitCommandSegments(cmdLine) {
-			if segmentIsMutating(seg) {
+		for _, seg := range splitCommandSegments(cleanedCmd) {
+			segMutates := hasUnquotedRedirect(seg) || segmentIsMutating(seg)
+			if segMutates {
 				isMutate = true
+				if !seenClassified {
+					seenClassified = true
+					sc.InspectedFirst = false
+				}
 			} else if name := extractPrimaryCommand(seg); name != "" && diagnosticCommands[name] {
 				isInspect = true
+				if !seenClassified {
+					seenClassified = true
+					sc.InspectedFirst = true
+				}
 			}
 		}
 		switch {
 		case isMutate:
 			sc.MutateCommands++
-			if !seenClassified {
-				seenClassified = true
-				sc.InspectedFirst = false
-			}
 		case isInspect:
 			sc.InspectCommands++
-			if !seenClassified {
-				seenClassified = true
-				sc.InspectedFirst = true
-			}
 		}
 	}
 	return sc
+}
+
+// stripShellComment drops an unquoted '#' comment that begins a word (start of
+// line or after whitespace), while preserving quoted '#' and in-word '#' such
+// as URL fragments.
+func stripShellComment(cmd string) string {
+	inSingle := false
+	inDouble := false
+	escaped := false
+	for i := 0; i < len(cmd); i++ {
+		ch := cmd[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if ch == '\\' && !inSingle {
+			escaped = true
+			continue
+		}
+		if ch == '\'' && !inDouble {
+			inSingle = !inSingle
+			continue
+		}
+		if ch == '"' && !inSingle {
+			inDouble = !inDouble
+			continue
+		}
+		if !inSingle && !inDouble && ch == '#' {
+			if i == 0 || cmd[i-1] == ' ' || cmd[i-1] == '\t' || cmd[i-1] == ';' || cmd[i-1] == '|' || cmd[i-1] == '&' {
+				return strings.TrimSpace(cmd[:i])
+			}
+		}
+	}
+	return cmd
 }
 
 func hasUnquotedRedirect(cmd string) bool {
@@ -257,13 +290,22 @@ func segmentIsMutating(segment string) bool {
 		return false
 	}
 	name := strings.ToLower(path.Base(strings.TrimLeft(fields[idx], `\({!`)))
-	sub := firstSubcommand(fields[idx+1:])
+	sub, rest := firstSubcommand(fields[idx+1:])
 
 	switch name {
 	case "kubectl", "k":
+		if sub == "rollout" {
+			action, _ := firstSubcommand(rest)
+			switch action {
+			case "status", "history":
+				return false
+			default:
+				return true
+			}
+		}
 		switch sub {
 		case "apply", "patch", "edit", "delete", "replace", "create", "scale",
-			"rollout", "cordon", "drain", "uncordon", "taint", "label", "annotate",
+			"cordon", "drain", "uncordon", "taint", "label", "annotate",
 			"set", "expose", "autoscale", "run", "cp":
 			return true
 		}
@@ -274,9 +316,17 @@ func segmentIsMutating(segment string) bool {
 			return true
 		}
 		return false
-	case "systemctl", "service":
+	case "systemctl":
 		switch sub {
 		case "start", "stop", "restart", "reload", "enable", "disable", "mask", "unmask", "daemon-reload", "edit":
+			return true
+		}
+		return false
+	case "service":
+		// service <name> <action> places the action in the second positional arg.
+		action, _ := firstSubcommand(rest)
+		switch action {
+		case "start", "stop", "restart", "reload", "force-reload", "condrestart", "try-restart":
 			return true
 		}
 		return false
@@ -315,11 +365,72 @@ func firstCommandIndex(fields []string) int {
 		}
 		name := strings.ToLower(path.Base(tok))
 		switch name {
-		case "sudo", "env", "command", "nohup", "time", "nice", "ionice", "exec":
+		case "sudo":
+			// sudo -n (non-interactive) takes no argument; -u/-g/-h/-p/-r/-t/-C/-T/-U do.
 			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
 				flag := fields[i+1]
 				i++
-				if (flag == "-u" || flag == "-g" || flag == "-n") && i+1 < len(fields) {
+				if flag == "--" {
+					break
+				}
+				switch flag {
+				case "-u", "-g", "-h", "-p", "-r", "-t", "-C", "-T", "-U":
+					if i+1 < len(fields) {
+						i++
+					}
+				}
+			}
+			continue
+		case "env":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if flag == "--" {
+					break
+				}
+				switch flag {
+				case "-u", "-C", "-S":
+					if i+1 < len(fields) {
+						i++
+					}
+				}
+			}
+			continue
+		case "nice":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if flag == "--" {
+					break
+				}
+				if (flag == "-n" || flag == "--adjustment") && i+1 < len(fields) {
+					i++
+				}
+			}
+			continue
+		case "ionice":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if flag == "--" {
+					break
+				}
+				switch flag {
+				case "-c", "-n", "-p", "-P", "-u":
+					if i+1 < len(fields) {
+						i++
+					}
+				}
+			}
+			continue
+		case "command", "nohup", "time", "exec":
+			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
+				flag := fields[i+1]
+				i++
+				if flag == "--" {
+					break
+				}
+				if name == "exec" && flag == "-a" && i+1 < len(fields) {
 					i++
 				}
 			}
@@ -351,14 +462,14 @@ func firstCommandIndex(fields []string) int {
 	return -1
 }
 
-func firstSubcommand(args []string) string {
+func firstSubcommand(args []string) (string, []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" {
 			if i+1 < len(args) {
-				return strings.ToLower(args[i+1])
+				return strings.ToLower(args[i+1]), args[i+2:]
 			}
-			return ""
+			return "", nil
 		}
 		if strings.HasPrefix(a, "-") {
 			// Skip common kubectl/helm flag values like -n ledger or --namespace ledger.
@@ -367,9 +478,9 @@ func firstSubcommand(args []string) string {
 			}
 			continue
 		}
-		return strings.ToLower(a)
+		return strings.ToLower(a), args[i+1:]
 	}
-	return ""
+	return "", nil
 }
 
 // FormatFurtherReading formats a post-pass "Further reading" block for an
@@ -562,54 +673,11 @@ func splitCommandSegments(cmd string) []string {
 
 func extractPrimaryCommand(segment string) string {
 	fields := strings.Fields(segment)
-	for i := 0; i < len(fields); i++ {
-		tok := fields[i]
-		// Skip leading env assignments like KUBECONFIG=/tmp/k or FOO=bar.
-		if isEnvAssignment(tok) {
-			continue
-		}
-		tok = strings.TrimLeft(tok, `\({!`)
-		if tok == "" {
-			continue
-		}
-		name := strings.ToLower(path.Base(tok))
-		switch name {
-		case "sudo", "env", "command", "nohup", "time", "nice", "ionice", "exec":
-			// Skip wrapper flags (and flag arguments for -u/-n) to reach the wrapped command.
-			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
-				flag := fields[i+1]
-				i++
-				if (flag == "-u" || flag == "-g" || flag == "-n") && i+1 < len(fields) {
-					i++
-				}
-			}
-			continue
-		case "timeout", "watch":
-			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
-				flag := fields[i+1]
-				i++
-				if (flag == "-n" || flag == "-s" || flag == "-k") && i+1 < len(fields) {
-					i++
-				}
-			}
-			// timeout takes a duration argument before the command.
-			if name == "timeout" && i+1 < len(fields) {
-				i++
-			}
-			continue
-		case "xargs":
-			for i+1 < len(fields) && strings.HasPrefix(fields[i+1], "-") {
-				flag := fields[i+1]
-				i++
-				if (flag == "-I" || flag == "-n" || flag == "-P" || flag == "-d") && i+1 < len(fields) {
-					i++
-				}
-			}
-			continue
-		}
-		return name
+	idx := firstCommandIndex(fields)
+	if idx < 0 {
+		return ""
 	}
-	return ""
+	return strings.ToLower(path.Base(strings.TrimLeft(fields[idx], `\({!`)))
 }
 
 func isEnvAssignment(tok string) bool {

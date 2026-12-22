@@ -134,6 +134,8 @@ checks:
       got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}')
       want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
       got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].command}')
       want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
       got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].args}')
       want_ports=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].ports[*].containerPort}')
@@ -154,6 +156,7 @@ checks:
       host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
         && [ "$got_args" = "$want_args" ] \
         && [ -n "$want_ports" ] && [ "$got_ports" = "$want_ports" ] \
         && [ -n "$want_probe" ] && [ "$got_probe" = "$want_probe" ] \
