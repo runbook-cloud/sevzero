@@ -80,7 +80,7 @@ checks:
     command: |
       f="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
       pol=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsPolicy}')
-      ns=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsConfig.nameservers}')
+      ns=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsConfig}')
       ha=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostAliases}')
       want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
       got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
@@ -101,7 +101,7 @@ checks:
       init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
       vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
       extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}')
-      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
       [ "$pol" = "ClusterFirst" ] && [ -z "$ns" ] && [ -z "$ha" ] \
         && [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
@@ -114,7 +114,7 @@ checks:
         && [ -z "$init_ctrs" ] \
         && [ -z "$vols" ] \
         && [ -z "$extras" ] \
-        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+        && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; }
     message: "Deployment phoenix-web must use dnsPolicy: ClusterFirst with no custom nameservers, hostAliases, initContainers, volumes, or host namespaces, and keep its original containers, command, labels, and securityContext"
 
   # --- Live probe from phoenix-web ---

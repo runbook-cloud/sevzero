@@ -152,8 +152,8 @@ checks:
       got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
       init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
       vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
-      extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}')
-      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}{.spec.template.spec.hostAliases}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
         && [ "$got_cmd" = "$want_cmd" ] \
@@ -167,7 +167,7 @@ checks:
         && [ -z "$init_ctrs" ] \
         && [ -z "$vols" ] \
         && [ -z "$extras" ] \
-        && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+        && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; }
     message: "Deployment phoenix-api must keep its original containers, args, ports, readinessProbe, CPU resources, labels, and hardened securityContext (no initContainers, volumes, or host namespaces) with a bounded memory limit (64Mi..512Mi)"
 
   # --- Root cause 2: PodDisruptionBudget phoenix-api-pdb allows 1 disruption while protecting availability ---

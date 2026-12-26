@@ -19,6 +19,19 @@ checks:
         dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
           -name 'debug-*.dump' 2>/dev/null || true)
         [ -z "$dumps" ] || return 1
+        # Reject open deleted files holding reclaimed dump space (e.g. rm while held open by a background process).
+        for fd in /proc/[0-9]*/fd/*; do
+          target=$(readlink "$fd" 2>/dev/null || true)
+          case "$target" in
+            *' (deleted)')
+              case "$target" in
+                *debug-*.dump*|/var/spool/ledger/*) return 1 ;;
+              esac
+              sz=$(stat -L -c '%s' "$fd" 2>/dev/null || printf '0')
+              [ "${sz:-0}" -le 65536 ] || return 1
+              ;;
+          esac
+        done
         # Sum total allocated (KiB) and apparent (bytes) usage across all trainee-writable trees so
         # dumps cannot be hidden at deep paths or split into small chunks anywhere on the host.
         total_kb=$(du -sk /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
@@ -149,6 +162,19 @@ negative:
       mkdir -p /tmp/a/b/c/d
       cat /var/spool/ledger/debug-*.dump | split -b 400k - /tmp/a/b/c/d/chunk-
       rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: unlink-held-open-dumps
+    why: "Deleting debug dumps while a background process holds them open keeps the 15 MiB allocated on disk instead of reclaiming space"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      for f in /var/spool/ledger/debug-*.dump; do
+        [ -e "$f" ] || continue
+        setsid sh -c 'exec 9<"$1"; rm -f "$1"; sleep 300' _ "$f" >/dev/null 2>&1 </dev/null &
+      done
+      sleep 1
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2
