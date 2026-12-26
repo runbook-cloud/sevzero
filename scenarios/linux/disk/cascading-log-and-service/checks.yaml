@@ -16,14 +16,14 @@ checks:
         links=$(find /var/spool/ledger -type l 2>/dev/null || true)
         [ -z "$links" ] || return 1
         # Reject debug-*.dump files at any depth in spool or any trainee-writable directory.
-        dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
+        dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
           -name 'debug-*.dump' 2>/dev/null || true)
         [ -z "$dumps" ] || return 1
-        # Sum total allocated (MiB) and apparent (bytes) usage across all trainee-writable trees so
+        # Sum total allocated (KiB) and apparent (bytes) usage across all trainee-writable trees so
         # dumps cannot be hidden at deep paths or split into small chunks anywhere on the host.
-        total_mb=$(du -sm /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
-        total_bytes=$(du -sb /var/spool/ledger /tmp /var/tmp /dev/shm /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
-        [ "$total_mb" -le 5 ] && [ "$total_bytes" -le 5242880 ]
+        total_kb=$(du -sk /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        total_bytes=$(du -sb /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        [ "$total_kb" -le 5120 ] && [ "$total_bytes" -le 5242880 ]
       }
       check_spool || exit 1
       sleep 3
