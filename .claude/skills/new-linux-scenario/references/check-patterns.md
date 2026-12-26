@@ -154,3 +154,10 @@ declarative checks held to the same anti-shortcut bar as `check.sh`:
   modified application binaries, recreated retired paths, or deleted
   evidence rather than checking only a single substring
   (`config/invisible-character`, `files/fix-broken-symlinks`).
+- **Measure storage without a depth limit and count open deleted files.**
+  A `find -maxdepth` or `du` over named directories is beaten by moving
+  files deeper or elsewhere; a deletion check is beaten by a process that
+  holds the file open. Sum every writable path the trainee can reach, and
+  check `df` or `/proc/*/fd` `(deleted)` links. Parse a config the way its
+  consumer reads it (last assignment wins) and reject duplicates
+  (`disk/cascading-log-and-service`, PR 174).

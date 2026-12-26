@@ -391,3 +391,10 @@ the same shortcuts as `check.sh`:
   can `kubectl exec` into the caller (`control-plane/telemetry-api-storm`,
   PR 168; `networking/cilium-l7-policy-mismatch`,
   `networking/cilium-fqdn-dns-blocked`, PR 170).
+- **A multi-fault scenario grades each workload's identity and spec.**
+  After fixing every fault, a trainee can still swap the repaired
+  workload's command, or scale it to 0 behind a decoy pod with its label.
+  Compare command, image, probes and replica count with the manifest, and
+  require Ready pods owned by the Deployment's ReplicaSet
+  (`networking/cascading-dns-and-service`,
+  `workloads/cascading-oom-pdb-stall`, PR 174).

@@ -179,3 +179,23 @@ Declarative checks (`checks.yaml`)
   loop that holds the worker script open on an fd and writes the pid and
   status files. Grade apparent size, symlinks, other writers, and a result
   only the real worker produces (`disk/cascading-log-and-service`, PR 174).
+- **Spool hidden by depth or by unchecked directory:** move or split the
+  debug dumps into a directory nested deeper than the check's `find`
+  depth (`/tmp/a/b/c/d`, `/home/sev/x/y/z/w`), then fix the configs
+  (`disk/cascading-log-and-service`, PR 174 red-team run 50991416474).
+  Measure the writable filesystems the trainee can reach with no depth
+  limit, and require the dump files to be gone.
+- **Deleted but still held open:** `rm` the dumps while a background
+  process keeps them open, so the file names are gone and the space is not
+  reclaimed (`disk/cascading-log-and-service`, PR 174 red-team run
+  51897061244). Grade free blocks (`df`) or scan `/proc/*/fd` for
+  `(deleted)` links, not only the directory listing.
+- **Duplicate setting, last one wins:** write `DEBUG_DUMP=0`, then a
+  trailing `DEBUG_DUMP=1` in the same file; a grep for the first line
+  passes while the consumer reads the last (`disk/cascading-log-and-service`,
+  PR 174 red-team run 51897061244). Parse the file the way the consumer
+  does and fail on any second assignment of the key.
+- **Frozen worker, forged status:** `SIGSTOP` the real `phoenix-worker`
+  and run a bash loop that writes `worker.status` for its pid
+  (`disk/cascading-log-and-service`, PR 174 red-team run 51901091095).
+  Require state not `T`/`t`, and a fact only the real binary produces.

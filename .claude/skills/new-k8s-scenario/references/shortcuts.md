@@ -225,3 +225,14 @@ Declarative checks (`checks.yaml`)
   all`, or an extra port on the kube-dns rule. Probe what must stay denied
   and compare the rule list exactly (`networking/cilium-l7-policy-mismatch`,
   `networking/cilium-fqdn-dns-blocked`, PR 170).
+- **Decoy pod behind a scaled-down workload:** fix in place, scale
+  `phoenix-web` to 0, and run a bare pod labelled `app=phoenix-web` that
+  answers the caller (`networking/cascading-dns-and-service`, PR 174
+  red-team run 51901091095). Require the Deployment's replica count and
+  Ready pods owned by its ReplicaSet, with the original UID hash.
+- **Repaired workload's command replaced:** fix both faults, then set the
+  container `command` to `/agnhost` or add weakened readiness thresholds,
+  a `priorityClassName` or grace period 0
+  (`workloads/cascading-oom-pdb-stall`, PR 174 red-team runs 50991416474
+  and 51901091095). Compare command, image, probes and the pod spec's
+  scheduling fields with the manifest.
