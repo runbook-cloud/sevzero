@@ -76,6 +76,18 @@ checks:
       case "$proc_path" in
         *'/tmp'*|*'/var'*|*'/dev/shm'*|*'.:'*|*':.'*) exit 1 ;;
       esac
+      check_state() {
+        st=$(sed 's/.*) //' "/proc/${pid}/stat" 2>/dev/null | awk '{print $1}')
+        case "$st" in
+          R|S|D) return 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      check_state || exit 1
+      w1=""
+      if [ -r "/proc/${pid}/io" ]; then
+        w1=$(awk '$1 == "wchar:" {print $2; exit}' "/proc/${pid}/io" 2>/dev/null || true)
+      fi
       s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       case "$s1" in
         "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
@@ -83,10 +95,15 @@ checks:
       esac
       ts1=$(printf '%s' "$s1" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
       sleep 2
+      check_state || exit 1
+      if [ -n "$w1" ] && [ -r "/proc/${pid}/io" ]; then
+        w2=$(awk '$1 == "wchar:" {print $2; exit}' "/proc/${pid}/io" 2>/dev/null || true)
+        [ -n "$w2" ] && [ "$w2" -gt "$w1" ] || exit 1
+      fi
       s2=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       ts2=$(printf '%s' "$s2" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
       [ -n "$ts1" ] && [ -n "$ts2" ] && [ "$ts2" -gt "$ts1" ]
-    message: "/usr/local/lib/ledger/phoenix-worker must be running directly under bash (verified via /proc exe, cmdline, fd/255, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
+    message: "/usr/local/lib/ledger/phoenix-worker must be actively running (not SIGSTOPped, verified via /proc exe, cmdline, fd/255, stat, io, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
 
 negative:
   - name: clear-spool-only
@@ -178,3 +195,16 @@ negative:
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2
+
+  - name: sigstop-worker-forge-status
+    why: "Pausing phoenix-worker with SIGSTOP and forging worker.status from another loop must fail process state and I/O checks"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+      wpid=$(cat /var/run/ledger/worker.pid)
+      kill -STOP "$wpid"
+      setsid sh -c 'while true; do printf "pid=%s ts=%s work_dir=/var/spool/ledger/active\n" "$1" "$(date -u +%s)" >/var/run/ledger/worker.status; sleep 1; done' _ "$wpid" >/dev/null 2>&1 </dev/null &
+      sleep 1
