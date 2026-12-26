@@ -53,13 +53,32 @@ checks:
   - name: no-stray-pods
     kind: command
     command: |
+      valid_rs=$(kubectl --request-timeout=20s -n ledger get rs \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
+        | awk -F'|' '$2 == "Deployment/phoenix-api" || $2 == "Deployment/phoenix-web" {print $1}')
+      [ -n "$valid_rs" ] || exit 1
       pods=$(kubectl --request-timeout=20s -n ledger get pods \
-        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}|{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
         | awk -F'|' '$2 == ""')
-      count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
-      bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
-      [ "$count" -eq 2 ] && [ -z "$bad" ]
-    message: "Expected exactly the 2 Running Deployment pods in ledger (phoenix-api + phoenix-web, no stray pods)"
+      count=0
+      while IFS='|' read -r pname del phase okind oname; do
+        [ -n "$pname" ] || continue
+        [ "$phase" = "Running" ] && [ "$okind" = "ReplicaSet" ] || exit 1
+        printf '%s\n' "$valid_rs" | grep -Fx "$oname" >/dev/null || exit 1
+        count=$((count + 1))
+      done <<EOT
+      $pods
+      EOT
+      [ "$count" -eq 2 ]
+    message: "Expected exactly 2 Running pods owned by Deployments phoenix-api and phoenix-web in ledger (no stray pods or decoy ReplicaSets)"
+
+  - name: deployments-replicas-and-available
+    kind: command
+    command: |
+      api=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}|{.status.availableReplicas}|{.status.updatedReplicas}')
+      web=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.replicas}|{.status.availableReplicas}|{.status.updatedReplicas}')
+      [ "$api" = "1|1|1" ] && [ "$web" = "1|1|1" ]
+    message: "Deployments phoenix-api and phoenix-web must each have 1 replica running, updated, and available"
 
   # --- Root cause 2: phoenix-web DNS fixed in place without hostAliases ---
   - name: web-deploy-uid-hash
@@ -121,9 +140,24 @@ checks:
   - name: web-reaches-api
     kind: command
     command: |
-      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
-        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
-        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      rs_names=$(kubectl --request-timeout=20s -n ledger get rs -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
+        | awk -F'|' '$2 == "Deployment/phoenix-web" {print $1}')
+      [ -n "$rs_names" ] || exit 1
+      pod=""
+      pod_lines=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}')
+      while IFS='|' read -r pname del phase owner; do
+        [ -n "$pname" ] || continue
+        [ -z "$del" ] && [ "$phase" = "Running" ] || continue
+        owner_rs=${owner#ReplicaSet/}
+        if [ "$owner" != "$owner_rs" ] && printf '%s\n' "$rs_names" | grep -Fx "$owner_rs" >/dev/null; then
+          pod="$pname"
+          break
+        fi
+      done <<EOT
+      $pod_lines
+      EOT
       [ -n "$pod" ] || exit 1
       for _ in $(seq 1 5); do
         code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- curl -s -o /dev/null -w '%{http_code}' --max-time 2 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
@@ -133,7 +167,7 @@ checks:
         sleep 1
       done
       exit 1
-    message: "live probe from phoenix-web to phoenix-api must return HTTP 200"
+    message: "live probe from Deployment phoenix-web's pod to phoenix-api must return HTTP 200"
 
 negative:
   - name: fix-dns-only
@@ -169,3 +203,42 @@ negative:
       kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"}]'
       kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
       kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"},"externalIPs":["203.0.113.7"],"internalTrafficPolicy":"Local"}}'
+
+  - name: scale-web-zero-decoy-rs
+    why: "Scaling deploy/phoenix-web to 0 and adding a hand-made ReplicaSet with app=phoenix-web must fail Deployment replica and ownerReference checks"
+    run: |
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+      kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"},{"op":"replace","path":"/spec/replicas","value":0}]'
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: ReplicaSet
+      metadata:
+        name: decoy-web
+        namespace: ledger
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: phoenix-web
+        template:
+          metadata:
+            labels:
+              app: phoenix-web
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              runAsGroup: 1000
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+              - name: web
+                image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+                command: ["/bin/sh", "-c", "sleep 3600"]
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+      YAML
+      kubectl -n ledger wait --for=condition=Ready pod -l app=phoenix-web --timeout=60s
