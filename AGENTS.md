@@ -26,3 +26,12 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 - Go is the primary language for all CLI, runtime, CI, tooling, and test code; use Bash only where shell is the best fit (guest-side `setup.sh`, `solution.sh`, thin CLI wrappers, and OS/CLI-heavy scenario checks).
 - Keep public repository docs (`README.md`, `CHANGELOG.md`, `docs/*.md`) in plain, direct engineering prose with no emoji or AI filler.
 - Readiness and mock scores measure practice on this repository's material only — never exam score predictions.
+
+## Scenario anti-cheat guardrails (mandatory before pushing)
+
+Every new or edited `checks.yaml` must satisfy these invariants before opening or updating a PR:
+
+- **Kubernetes workload integrity:** Never inspect only `containers[0]`. Compare `containers[*].name`, `containers[*].image`, `command`/`args`, pod `securityContext`, and `containers[*].securityContext` against `kubectl create --dry-run=client -f "$SEV_SCENARIO_DIR/manifests/..."`, and explicitly assert empty `initContainers`, empty `volumes`, and empty/false `hostNetwork|hostPID|hostIPC`.
+- **Linux process identity:** Never trust `/proc/<pid>/cmdline` or a trainee-writable PID/status file alone (`exec -a` spoofs `argv[0]`). Verify `/proc/<pid>/exe` and an open `/proc/<pid>/fd/*` pointing to the immutable root-owned binary/script.
+- **Unforgeable live behavior:** Never grade solely on `kubectl logs` (writable via `/proc/1/fd/1` in `kubectl exec`). Run live probes directly in the check, and use `|| true` (never `|| echo 000`) with `curl -w '%{http_code}'`.
+- **Include partial-fix and shortcut `negative:` tests:** Every multi-root-cause scenario must have `negative:` cases for fixing only one fault and for common shortcuts (privileged `initContainer` / `hostPath`, `exec -a` decoy, deleting policies/PDBs).

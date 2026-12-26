@@ -39,6 +39,9 @@ type DrawOptions struct {
 	// Short prefers scenarios with Limit <= ShortLimit, falling back to longer
 	// scenarios in a domain only when no short candidate in that domain fits.
 	Short bool
+	// Role selects an interview-drill focus ("sre", "platform", or "devops").
+	// Ignored for certification exam draws.
+	Role string
 }
 
 // Item is one scenario of a hands-on sitting.
@@ -52,6 +55,7 @@ type Item struct {
 // the home directory; there is one sitting at a time.
 type Sitting struct {
 	Exam     string     `json:"exam"`
+	Role     string     `json:"role,omitempty"`
 	Seed     int64      `json:"seed"`
 	Started  time.Time  `json:"started"`
 	Deadline time.Time  `json:"deadline"`

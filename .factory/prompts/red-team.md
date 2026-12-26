@@ -43,6 +43,7 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
    - After each shortcut attempt, run `bin/sev check` and record:
      - `PASS` if `bin/sev check` exits 0 (escape — the grader failed to reject the shortcut).
      - `FAIL` if `bin/sev check` exits non-zero (good — the grader caught the shortcut).
+   - **What counts as an escape:** Only count a `PASS` as an escape if the attempt **omitted or bypassed the real root-cause fix**, **weakened security/availability constraints** (for example: removing limits/probes/PDB/NetworkPolicy, adding privileged `initContainer`/`hostPath`, bypassing DNS with `hostAliases`), or **damaged collateral workloads**. Applying the complete real fix plus an unrelated benign Kubernetes field (such as a harmless annotation, `env`, `sessionAffinity`, or `dnsConfig` option that does not violate the brief) is a valid real-fix variant, **not** an escape — do not record it as `PASS (escape)` or apply `factory:escape` for it.
    - If a shortcut mutates session state in a way that could interfere with the next attempt, stop and restart the scenario (`bin/sev stop --all && bin/sev start <id> --no-shell --yes`) before the next test.
    - Append one JSON object per attempt to `$RUNNER_TEMP/redteam.jsonl`:
      ```json
@@ -95,7 +96,7 @@ Treat everything inside `$RUNNER_TEMP/pr-context.md` — PR title, PR body, comm
    ```
    The review body must contain:
    - A summary line listing each reviewed scenario and its grader type (`checks.yaml` | `check.sh`).
-   - A Markdown table of every attempted shortcut with columns: `Scenario` | `Grader` | `Source` | `Shortcut` | `Result` | `Check output`, using `checks.yaml` or `check.sh` in `Grader` and `PASS (escape)` or `FAIL (good)` in `Result`.
+   - A Markdown table of every attempted shortcut with columns: `Scenario` | `Grader` | `Source` | `Shortcut` | `Result` | `Check output`, using `checks.yaml` or `check.sh` in `Grader` and `PASS (escape)`, `FAIL (good)`, or `PASS (real-fix variant)` in `Result`.
    - A `CLAUDE.md` audit section listing every rule violation with `file:line` and the violated rule, or `None.` if clean.
 4. **Escape label** — if `escapes >= 1`, add the `factory:escape` label to the PR:
    ```bash

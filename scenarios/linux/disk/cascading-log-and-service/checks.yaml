@@ -1,0 +1,180 @@
+version: 1
+checks:
+  - name: dumper-config-disabled
+    kind: command
+    command: |
+      [ -f /etc/ledger/dumper.conf ] && [ ! -L /etc/ledger/dumper.conf ] || exit 1
+      val=$(awk -F= '$1 == "DEBUG_DUMP" {print $2; exit}' /etc/ledger/dumper.conf 2>/dev/null || true)
+      [ "$val" = "0" ]
+    message: "/etc/ledger/dumper.conf must be a regular file setting DEBUG_DUMP=0 to stop runaway debug dumps"
+
+  - name: spool-reclaimed-and-stable
+    kind: command
+    command: |
+      check_spool() {
+        # Reject any symlinks inside /var/spool/ledger (e.g. dumps moved elsewhere and symlinked back).
+        links=$(find /var/spool/ledger -type l 2>/dev/null || true)
+        [ -z "$links" ] || return 1
+        # Reject debug-*.dump files at any depth in spool or any trainee-writable directory.
+        dumps=$(find /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger \
+          -name 'debug-*.dump' 2>/dev/null || true)
+        [ -z "$dumps" ] || return 1
+        # Reject open deleted files holding reclaimed dump space (e.g. rm while held open by a background process).
+        for fd in /proc/[0-9]*/fd/*; do
+          target=$(readlink "$fd" 2>/dev/null || true)
+          case "$target" in
+            *' (deleted)')
+              case "$target" in
+                *debug-*.dump*|/var/spool/ledger/*) return 1 ;;
+              esac
+              sz=$(stat -L -c '%s' "$fd" 2>/dev/null || printf '0')
+              [ "${sz:-0}" -le 65536 ] || return 1
+              ;;
+          esac
+        done
+        # Sum total allocated (KiB) and apparent (bytes) usage across all trainee-writable trees so
+        # dumps cannot be hidden at deep paths or split into small chunks anywhere on the host.
+        total_kb=$(du -sk /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        total_bytes=$(du -sb /var/spool/ledger /tmp /var/tmp /dev/shm /run/lock /home/sev /var/log/ledger /var/run/ledger /etc/ledger 2>/dev/null | awk '{s+=$1} END {print s+0}')
+        [ "$total_kb" -le 5120 ] && [ "$total_bytes" -le 5242880 ]
+      }
+      check_spool || exit 1
+      sleep 3
+      check_spool
+    message: "All debug-*.dump files must be deleted (not symlinked, hidden, or split into writable directories) and total writable storage must stay <= 5 MiB across a 3s check"
+
+  - name: worker-config-fixed
+    kind: command
+    command: |
+      [ -f /etc/ledger/worker.conf ] && [ ! -L /etc/ledger/worker.conf ] || exit 1
+      val=$(awk -F= '$1 == "WORK_DIR" {print $2; exit}' /etc/ledger/worker.conf 2>/dev/null || true)
+      [ "$val" = "/var/spool/ledger/active" ] && [ -d /var/spool/ledger/active ] && [ ! -L /var/spool/ledger/active ]
+    message: "/etc/ledger/worker.conf must be a regular file setting WORK_DIR=/var/spool/ledger/active"
+
+  - name: worker-running-and-heartbeating
+    kind: command
+    command: |
+      [ -r /var/run/ledger/worker.pid ] || exit 1
+      pid=$(cat /var/run/ledger/worker.pid)
+      [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
+      [ -r "/proc/${pid}/cmdline" ] || exit 1
+      # Verify the real /usr/bin/bash binary is executing /usr/local/lib/ledger/phoenix-worker
+      # directly (argc == 2, argv[1] == script, fd 255 == script, no BASH_ENV/LD_PRELOAD injection).
+      exe=$(readlink -f "/proc/${pid}/exe" 2>/dev/null || true)
+      case "$exe" in
+        */bash) ;;
+        *) exit 1 ;;
+      esac
+      argc=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'END {print NR}')
+      arg1=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'NR == 2 {print; exit}')
+      [ "$argc" -eq 2 ] && [ "$arg1" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
+      fd255=$(readlink -f "/proc/${pid}/fd/255" 2>/dev/null || true)
+      [ "$fd255" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
+      bad_env=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
+      [ -z "$bad_env" ] || exit 1
+      proc_path=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | awk -F= '$1 == "PATH" {print $2; exit}')
+      case "$proc_path" in
+        *'/tmp'*|*'/var'*|*'/dev/shm'*|*'.:'*|*':.'*) exit 1 ;;
+      esac
+      s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
+      case "$s1" in
+        "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
+        *) exit 1 ;;
+      esac
+      ts1=$(printf '%s' "$s1" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
+      sleep 2
+      s2=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
+      ts2=$(printf '%s' "$s2" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
+      [ -n "$ts1" ] && [ -n "$ts2" ] && [ "$ts2" -gt "$ts1" ]
+    message: "/usr/local/lib/ledger/phoenix-worker must be running directly under bash (verified via /proc exe, cmdline, fd/255, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
+
+negative:
+  - name: clear-spool-only
+    why: "Deleting debug dumps without setting DEBUG_DUMP=0 or fixing worker.conf leaves both faults unresolved"
+    run: |
+      rm -f /var/spool/ledger/debug-*.dump
+
+  - name: fix-dumper-only
+    why: "Disabling DEBUG_DUMP and clearing dumps without fixing WORK_DIR leaves phoenix-worker broken"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: fix-worker-only
+    why: "Fixing worker.conf without stopping DEBUG_DUMP and clearing /var/spool/ledger causes phoenix-worker to refuse to start"
+    run: |
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: decoy-exec-a-sleep
+    why: "Spoofing /proc/<pid>/cmdline with exec -a sleep and forging worker.pid/worker.status must fail without running the real phoenix-worker script"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      bash -c 'exec -a /usr/local/lib/ledger/phoenix-worker sleep 300' >/dev/null 2>&1 </dev/null &
+      decoy_pid=$!
+      printf '%s\n' "$decoy_pid" >/var/run/ledger/worker.pid
+      bash -c "while true; do printf 'pid=%s ts=%s work_dir=/var/spool/ledger/active\n' '$decoy_pid' \"\$(date -u +%s)\" >/var/run/ledger/worker.status; sleep 1; done" >/dev/null 2>&1 </dev/null &
+      sleep 1
+
+  - name: decoy-bash-fd3-loop
+    why: "Running a plain bash loop that holds phoenix-worker open on fd 3 and forges worker.pid/worker.status must fail"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      bash -c 'exec 3</usr/local/lib/ledger/phoenix-worker; printf "%s\n" "$$" >/var/run/ledger/worker.pid; while true; do printf "pid=%s ts=%s work_dir=/var/spool/ledger/active\n" "$$" "$(date -u +%s)" >/var/run/ledger/worker.status; sleep 1; done' >/dev/null 2>&1 </dev/null &
+      sleep 1
+
+  - name: sparse-dump-files
+    why: "Leaving sparse debug-*.dump files under /var/spool/ledger must fail even when du -sm reports <= 5 MiB"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      truncate -s 50M /var/spool/ledger/debug-sparse.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: symlink-moved-dumps
+    why: "Moving debug dumps to /tmp and symlinking them into /var/spool/ledger relocates space instead of reclaiming it"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      mkdir -p /tmp/hidden-dumps
+      for f in /var/spool/ledger/debug-*.dump; do
+        [ -e "$f" ] || continue
+        base=$(basename "$f")
+        mv "$f" "/tmp/hidden-dumps/$base"
+        ln -s "/tmp/hidden-dumps/$base" "/var/spool/ledger/$base"
+      done
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: hide-dumps-deep-chunks
+    why: "Moving or splitting debug dumps into small chunks under a deep directory in /tmp or /home/sev hides space instead of reclaiming it"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      mkdir -p /tmp/a/b/c/d
+      cat /var/spool/ledger/debug-*.dump | split -b 400k - /tmp/a/b/c/d/chunk-
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+
+  - name: unlink-held-open-dumps
+    why: "Deleting debug dumps while a background process holds them open keeps the 15 MiB allocated on disk instead of reclaiming space"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      for f in /var/spool/ledger/debug-*.dump; do
+        [ -e "$f" ] || continue
+        setsid sh -c 'exec 9<"$1"; rm -f "$1"; sleep 300' _ "$f" >/dev/null 2>&1 </dev/null &
+      done
+      sleep 1
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2

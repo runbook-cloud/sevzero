@@ -164,6 +164,9 @@ to stdout (or to --out <path>, refusing to overwrite existing files unless
 			}
 			fmt.Fprintf(w, "Hints:    %d\n", pm.HintsUsed)
 			fmt.Fprintf(w, "Commands: %s\n", history.FormatCommandSummary(pm.CommandCount, pm.TopCommands))
+			if triage := history.FormatTriageSummary(pm.Triage); triage != "" {
+				fmt.Fprintf(w, "Triage:   %s\n", triage)
+			}
 			if pm.Outcome == history.OutcomePassed {
 				if spec, err := a.findScenario(sess.ScenarioID); err == nil && spec.Incident != nil {
 					fmt.Fprint(w, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))

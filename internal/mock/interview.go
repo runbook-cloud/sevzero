@@ -17,7 +17,35 @@ const (
 
 	// DefaultInterviewMinutes is the default clock length for an interview drill.
 	DefaultInterviewMinutes = 60
+
+	// DefaultInterviewRoleMinutes is the default clock length for a role-focused
+	// interview drill (e.g. --role sre, platform, or devops).
+	DefaultInterviewRoleMinutes = 45
+
+	InterviewRoleSRE      = "sre"
+	InterviewRolePlatform = "platform"
+	InterviewRoleDevOps   = "devops"
 )
+
+// InterviewRoles returns the supported interview role focus names in stable order.
+func InterviewRoles() []string {
+	return []string{InterviewRoleSRE, InterviewRolePlatform, InterviewRoleDevOps}
+}
+
+// NormalizeInterviewRole canonicalizes a user-supplied interview role name.
+// Returns ("", false) when role is unrecognized.
+func NormalizeInterviewRole(role string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case InterviewRoleSRE:
+		return InterviewRoleSRE, true
+	case InterviewRolePlatform:
+		return InterviewRolePlatform, true
+	case InterviewRoleDevOps:
+		return InterviewRoleDevOps, true
+	default:
+		return "", false
+	}
+}
 
 // IsInterview reports whether the sitting is a mixed interview drill rather
 // than a certification exam sitting.
@@ -28,11 +56,12 @@ func (s *Sitting) IsInterview() bool {
 // InterviewCandidate is a hands-on scenario eligible for a mixed interview
 // drill.
 type InterviewCandidate struct {
-	ID    string
-	Track string
-	Topic string
-	Type  string
-	Limit time.Duration
+	ID          string
+	Track       string
+	Topic       string
+	Type        string
+	Limit       time.Duration
+	HasIncident bool
 }
 
 // InterviewCandidates filters specs to hands-on Linux and Kubernetes fix/task
@@ -50,11 +79,12 @@ func InterviewCandidates(specs []*scenario.Spec) []InterviewCandidate {
 			continue
 		}
 		out = append(out, InterviewCandidate{
-			ID:    s.ID,
-			Track: s.Track,
-			Topic: s.Topic,
-			Type:  s.Type,
-			Limit: s.Duration(),
+			ID:          s.ID,
+			Track:       s.Track,
+			Topic:       s.Topic,
+			Type:        s.Type,
+			Limit:       s.Duration(),
+			HasIncident: s.Incident != nil,
 		})
 	}
 	return out
@@ -83,10 +113,11 @@ func DrawInterview(candidates []InterviewCandidate, length time.Duration, rng *r
 	trackTime := map[string]time.Duration{}
 	var items []Item
 
-	// Start with Linux when both tracks are available, then always prefer the
-	// track with fewer drawn scenarios (breaking ties by less used time).
+	role, _ := NormalizeInterviewRole(opts.Role)
+	// Start with Linux when both tracks are available (or Kubernetes first for
+	// platform/sre role drills), then balance tracks according to the role.
 	for {
-		order := preferredTrackOrder(trackCount, trackTime)
+		order := preferredTrackOrderForRole(role, trackCount, trackTime)
 		drawn := false
 		for _, track := range order {
 			c, ok := pickInterviewCandidate(pools[track], picked, topicCounts, remaining)
@@ -113,12 +144,13 @@ func DrawInterview(candidates []InterviewCandidate, length time.Duration, rng *r
 }
 
 func orderInterviewPool(candidates []InterviewCandidate, track string, rng *rand.Rand, opts DrawOptions) []InterviewCandidate {
-	var tiers [4][]InterviewCandidate
+	role, _ := NormalizeInterviewRole(opts.Role)
+	var tiers [8][]InterviewCandidate
 	for _, c := range candidates {
 		if c.Track != track || c.Limit <= 0 {
 			continue
 		}
-		tier := interviewTier(c, opts.Short)
+		tier := interviewTierForRole(c, opts.Short, role)
 		tiers[tier] = append(tiers[tier], c)
 	}
 	var out []InterviewCandidate
@@ -129,6 +161,73 @@ func orderInterviewPool(candidates []InterviewCandidate, track string, rng *rand
 		out = append(out, t...)
 	}
 	return out
+}
+
+func interviewTierForRole(c InterviewCandidate, preferShort bool, role string) int {
+	base := interviewTier(c, preferShort)
+	if role == "" {
+		return base
+	}
+	if matchesInterviewRole(c, role) {
+		return base
+	}
+	return base + 4
+}
+
+func matchesInterviewRole(c InterviewCandidate, role string) bool {
+	topic := strings.ToLower(strings.TrimSpace(c.Topic))
+	switch role {
+	case InterviewRoleSRE:
+		if c.HasIncident || strings.Contains(strings.ToLower(c.ID), "cascading-") {
+			return true
+		}
+		if c.Type != scenario.TypeFix {
+			return false
+		}
+		switch topic {
+		case "control-plane", "networking", "network", "dns", "disk", "process", "limits", "load", "probes":
+			return true
+		}
+		return false
+	case InterviewRolePlatform:
+		switch topic {
+		case "control-plane", "networking", "gateway", "rbac", "security", "upgrades", "storage", "resources", "cluster", "etcd":
+			return true
+		}
+		return false
+	case InterviewRoleDevOps:
+		switch topic {
+		case "workloads", "config", "probes", "dns", "files", "systemd", "process", "disk", "network", "scheduling":
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func preferredTrackOrderForRole(role string, trackCount map[string]int, trackTime map[string]time.Duration) []string {
+	linuxCount, k8sCount := trackCount[scenario.TrackLinux], trackCount[scenario.TrackK8s]
+	switch role {
+	case InterviewRoleSRE:
+		// Target ~1 Linux + 2 Kubernetes for a 45m on-call SRE drill:
+		// pick 1 Linux early, then favor Kubernetes up to a 2:1 ratio.
+		if linuxCount == 0 {
+			return []string{scenario.TrackLinux, scenario.TrackK8s}
+		}
+		if k8sCount < linuxCount*2 {
+			return []string{scenario.TrackK8s, scenario.TrackLinux}
+		}
+		return []string{scenario.TrackLinux, scenario.TrackK8s}
+	case InterviewRolePlatform:
+		// Platform drills lean Kubernetes-heavy while keeping Linux depth when time allows.
+		if k8sCount < (linuxCount+1)*2 {
+			return []string{scenario.TrackK8s, scenario.TrackLinux}
+		}
+		return []string{scenario.TrackLinux, scenario.TrackK8s}
+	default:
+		return preferredTrackOrder(trackCount, trackTime)
+	}
 }
 
 func interviewTier(c InterviewCandidate, preferShort bool) int {

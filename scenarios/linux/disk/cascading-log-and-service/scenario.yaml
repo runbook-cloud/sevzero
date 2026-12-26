@@ -1,0 +1,28 @@
+spec_version: 1
+id: linux/disk/cascading-log-and-service
+title: Runaway debug dumps and a stalled worker
+description: |
+  On-call alert: phoenix-worker has stopped heartbeating on this host, and
+  /var/spool/ledger is filling rapidly with debug dump files.
+
+  Restore the host and bring phoenix-worker back to a healthy running state:
+  - Stop the runaway debug dumps via configuration so /var/spool/ledger stays
+    under 5 MiB.
+  - Reclaim the stale debug dump files under /var/spool/ledger.
+  - Fix phoenix-worker's configuration and start /usr/local/lib/ledger/phoenix-worker
+    so it stays running and writes fresh heartbeats to /var/run/ledger/worker.status.
+
+  Leave /usr/local/lib/ledger scripts intact; diagnose and fix both root causes.
+track: linux
+topic: disk
+level: intermediate
+time_limit: 15m
+type: fix
+hints:
+  - "Check /var/log/ledger/worker.log and /var/spool/ledger first. Notice debug-*.dump files keep appearing even if you remove them."
+  - "Inspect /etc/ledger/dumper.conf (read by wren-dumper) and /etc/ledger/worker.conf (read by phoenix-worker)."
+  - "Set DEBUG_DUMP=0 in /etc/ledger/dumper.conf, remove /var/spool/ledger/debug-*.dump, set WORK_DIR=/var/spool/ledger/active in /etc/ledger/worker.conf, and start /usr/local/lib/ledger/phoenix-worker in the background."
+privileges: []
+exams:
+  - lfcs/storage
+  - lfcs/operations-deployment

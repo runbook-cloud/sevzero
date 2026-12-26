@@ -48,12 +48,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$SCENARIO" ]; then
-            matched=$(bin/sev validate --runtime vm --list "$SCENARIO")
+            matched=$(bin/sev validate --runtime vm --list -- "$SCENARIO")
             if [ -z "$matched" ]; then
               echo "FAIL: $SCENARIO is not a runtime: vm scenario" >&2
               exit 1
             fi
-            bin/sev validate --runtime vm "$SCENARIO"
+            bin/sev validate --runtime vm -- "$SCENARIO"
           else
             bin/sev validate --all --runtime vm
           fi

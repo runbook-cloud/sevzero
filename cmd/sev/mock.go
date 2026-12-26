@@ -28,6 +28,7 @@ func newMockCmd(a *app) *cobra.Command {
 		end       bool
 		short     bool
 		warm      bool
+		role      string
 	)
 	cmd := &cobra.Command{
 		Use:               "mock [kcna|kcsa|cka|ckad|cks|ckne|lfcs|interview]",
@@ -48,6 +49,10 @@ for clusters starting) and starts the clock.
 For a mixed interview drill (interview) it draws a balanced playlist of Linux
 and Kubernetes hands-on scenarios (fix and task, preferring incident-response
 scenarios across distinct failure domains) under a 60-minute default clock.
+Pass --role sre, --role platform, or --role devops to run a focused 45-minute
+role drill (SRE favors cascading/real-incident and chaos fixes; platform favors
+Kubernetes networking, security, and control-plane labs; devops favors
+workloads, config, DNS, and Linux service labs).
 
 Pass --short to prefer shorter scenarios (<= 15m) so a sitting packs more
 tasks while keeping balance. Pass --warm to reuse one shared single-node kind
@@ -74,6 +79,9 @@ only and is not a prediction of an exam or interview result.`,
 				if warm {
 					return fmt.Errorf("--warm starts a new hands-on sitting; pass an exam such as cka or interview")
 				}
+				if role != "" {
+					return fmt.Errorf("--role starts a new interview drill; run `sev mock interview --role %s`", role)
+				}
 				ctx, cancel := signalContext(cmd.Context())
 				defer cancel()
 				return a.mockStatus(ctx, now, end)
@@ -88,8 +96,20 @@ only and is not a prediction of an exam or interview result.`,
 				if questions > 0 {
 					return fmt.Errorf("--questions applies to multiple-choice exams only (kcna, kcsa)")
 				}
+				normRole := ""
+				if role != "" {
+					var ok bool
+					normRole, ok = mock.NormalizeInterviewRole(role)
+					if !ok {
+						return fmt.Errorf("unknown interview role %q (known: %s)", role, strings.Join(mock.InterviewRoles(), ", "))
+					}
+				}
 				if minutes == 0 {
-					minutes = mock.DefaultInterviewMinutes
+					if normRole != "" {
+						minutes = mock.DefaultInterviewRoleMinutes
+					} else {
+						minutes = mock.DefaultInterviewMinutes
+					}
 				}
 				if seed == 0 {
 					seed = now.UnixNano()
@@ -97,7 +117,10 @@ only and is not a prediction of an exam or interview result.`,
 				rng := rand.New(rand.NewSource(seed))
 				ctx, cancel := signalContext(cmd.Context())
 				defer cancel()
-				return a.mockInterviewStart(ctx, time.Duration(minutes)*time.Minute, seed, rng, now, mock.DrawOptions{Short: short}, warm)
+				return a.mockInterviewStart(ctx, time.Duration(minutes)*time.Minute, seed, rng, now, mock.DrawOptions{Short: short, Role: normRole}, warm)
+			}
+			if role != "" {
+				return fmt.Errorf("--role applies to `sev mock interview` only")
 			}
 			e, ok := exam.Lookup(args[0])
 			if !ok {
@@ -130,6 +153,16 @@ only and is not a prediction of an exam or interview result.`,
 	cmd.Flags().BoolVar(&end, "end", false, "close the hands-on sitting on file now and print its result")
 	cmd.Flags().BoolVar(&short, "short", false, "prefer shorter scenarios (<= 15m) when drawing a hands-on sitting")
 	cmd.Flags().BoolVar(&warm, "warm", false, "reuse one shared single-node kind cluster across compatible scenarios in a hands-on sitting")
+	cmd.Flags().StringVar(&role, "role", "", "focus an interview drill on a role (sre, platform, devops; defaults to 45 minutes)")
+	_ = cmd.RegisterFlagCompletionFunc("role", func(_ *cobra.Command, _ []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+		var out []string
+		for _, r := range mock.InterviewRoles() {
+			if strings.HasPrefix(r, strings.ToLower(toComplete)) {
+				out = append(out, r)
+			}
+		}
+		return out, cobra.ShellCompDirectiveNoFileComp
+	})
 	cmd.AddCommand(newMockNextCmd(a))
 	return cmd
 }
@@ -190,6 +223,9 @@ const (
 
 func sittingLabel(s *mock.Sitting) string {
 	if s.IsInterview() {
+		if s.Role != "" {
+			return fmt.Sprintf("interview/%s", s.Role)
+		}
 		return "interview"
 	}
 	return strings.ToUpper(s.Exam)
@@ -338,13 +374,17 @@ func (a *app) mockInterviewStart(ctx context.Context, length time.Duration, seed
 		return fmt.Errorf("no Linux or Kubernetes hands-on scenario fits an interview drill of %s", length)
 	}
 	sitting := &mock.Sitting{
-		Exam: mock.InterviewID, Seed: seed, Started: now.Truncate(time.Second), Deadline: now.Add(length).Truncate(time.Second),
+		Exam: mock.InterviewID, Role: opts.Role, Seed: seed, Started: now.Truncate(time.Second), Deadline: now.Add(length).Truncate(time.Second),
 		Items: items, Warm: warm,
 	}
 	if err := mock.Save(a.opts.home, sitting); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "Interview drill: %d scenarios, %d minutes. The clock is running.\n\n", len(items), int(length/time.Minute))
+	if opts.Role != "" {
+		fmt.Fprintf(a.out, "Interview drill (%s): %d scenarios, %d minutes. The clock is running.\n\n", opts.Role, len(items), int(length/time.Minute))
+	} else {
+		fmt.Fprintf(a.out, "Interview drill: %d scenarios, %d minutes. The clock is running.\n\n", len(items), int(length/time.Minute))
+	}
 	a.printSitting(nil, sitting, sitting.Grade(nil), now)
 	if warm {
 		fmt.Fprintln(a.out, "\nWarm cluster mode: compatible Kubernetes scenarios will share one kind cluster; multi-node, custom-networking, control-plane and Linux scenarios still run isolated.")
@@ -584,7 +624,11 @@ func (a *app) printSitting(e *exam.Exam, s *mock.Sitting, result mock.Result, no
 		clock += fmt.Sprintf(" (+%s cluster startup credited)", fmtDuration(time.Duration(s.StartupCredit)))
 	}
 	if s.IsInterview() {
-		fmt.Fprintf(w, "Interview drill, started %s: %s.\n", s.Started.Local().Format("15:04"), clock)
+		if s.Role != "" {
+			fmt.Fprintf(w, "Interview drill (%s), started %s: %s.\n", s.Role, s.Started.Local().Format("15:04"), clock)
+		} else {
+			fmt.Fprintf(w, "Interview drill, started %s: %s.\n", s.Started.Local().Format("15:04"), clock)
+		}
 	} else {
 		fmt.Fprintf(w, "%s mock sitting, started %s: %s.\n", strings.ToUpper(e.ID), s.Started.Local().Format("15:04"), clock)
 	}

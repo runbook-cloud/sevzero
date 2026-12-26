@@ -11,7 +11,7 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- **Catalog:** <!-- gen:scenario-counts -->**173 scenarios** across 30 topics (`71` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- **Catalog:** <!-- gen:scenario-counts -->**176 scenarios** across 30 topics (`74` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
 - **Quizzes:** <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
 - **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
 
@@ -65,11 +65,11 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 |---|---|---|---:|---:|---|---|
 | `kcna` | multiple-choice | 90m | 0 | 200 | 4/4 | Kubernetes and Cloud Native Associate |
 | `kcsa` | multiple-choice | 90m | 0 | 200 | 6/6 | Kubernetes and Cloud Native Security Associate |
-| `cka` | hands-on | 120m | 84 | 0 | 5/5 | Certified Kubernetes Administrator |
-| `ckad` | hands-on | 120m | 51 | 0 | 5/5 | Certified Kubernetes Application Developer |
+| `cka` | hands-on | 120m | 86 | 0 | 5/5 | Certified Kubernetes Administrator |
+| `ckad` | hands-on | 120m | 53 | 0 | 5/5 | Certified Kubernetes Application Developer |
 | `cks` | hands-on | 120m | 39 | 0 | 6/6 | Certified Kubernetes Security Specialist |
-| `ckne` | hands-on | 120m | 54 | 0 | 5/5 | Certified Kubernetes Network Engineer |
-| `lfcs` | hands-on | 120m | 40 | 0 | 5/5 | Linux Foundation Certified System Administrator |
+| `ckne` | hands-on | 120m | 55 | 0 | 5/5 | Certified Kubernetes Network Engineer |
+| `lfcs` | hands-on | 120m | 41 | 0 | 5/5 | Linux Foundation Certified System Administrator |
 <!-- /gen -->
 
 - `sev exam <exam>` shows domain weights and progress.
@@ -151,9 +151,8 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 Focused on practical Linux and Kubernetes troubleshooting for exams, interviews, and day-to-day on-call work:
 
-- **Real-world incident drills:** more flagship `fix` scenarios modeled on public Kubernetes and Cilium postmortems (building on `k8s/networking/dns-retry-storm`) and deeper Cilium troubleshooting beyond configuration tasks.
-- **Better feedback and runbooks:** exporting solved `sev review` sessions as local Markdown runbooks with audited read-only verification checklists, post-pass debriefs, and continued migration to declarative `checks.yaml` graders.
-- **Linux VM depth and CI:** automated CI validation for Linux VM scenarios, remaining LFCS host-level topics (`SELinux`, `autofs`, `libvirt`), and — once single-node VM CI is stable — an opt-in multi-node Lima VM tier for HA control-plane, etcd quorum, and multi-host networking drills.
+- **Deeper incident and interview drills:** more cascading multi-root-cause outages and public-postmortem replays, continued migration of legacy `check.sh` labs to declarative `checks.yaml` graders, and richer `sev review` debriefs.
+- **Multi-node Linux VM tier:** once the weekly `macos-15` Lima VM CI lane (`vm-validate.yml`) has proven stable, add an opt-in multi-node Lima VM cluster tier for HA control-plane, etcd quorum, and multi-host CNI networking drills, plus remaining LFCS host topics (`SELinux`, `autofs`, `libvirt`).
 - **Exam banks and packs:** larger KCNA and KCSA question banks (300+ each), external scenario packs (`sev init --pack`), and OpenSSF Best Practices Gold.
 
 ## Feedback

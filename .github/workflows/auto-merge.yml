@@ -32,9 +32,9 @@ jobs:
         run: |
           set -euo pipefail
           gh pr merge --auto --squash "$PR_NUMBER"
-          pr_id=$(gh pr view "$PR_NUMBER" --json id --jq .id)
-          state=$(gh pr view "$PR_NUMBER" --json mergeStateStatus --jq .mergeStateStatus)
-          if [ "$state" = "CLEAN" ]; then
+          pr_id=$(gh pr view "$PR_NUMBER" --json id --jq .id) || pr_id=""
+          state=$(gh pr view "$PR_NUMBER" --json mergeStateStatus --jq .mergeStateStatus) || state=""
+          if [ "$state" = "CLEAN" ] && [ -n "$pr_id" ]; then
             # shellcheck disable=SC2016
             gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{state}}}' -f id="$pr_id" || true
           fi

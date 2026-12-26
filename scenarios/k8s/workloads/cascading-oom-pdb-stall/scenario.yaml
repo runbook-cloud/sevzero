@@ -1,0 +1,31 @@
+spec_version: 1
+id: k8s/workloads/cascading-oom-pdb-stall
+title: OOMKilling API pods behind a zero-disruption PDB
+description: |
+  On-call alert: phoenix-api in namespace ledger is in CrashLoopBackOff and
+  failing requests from phoenix-web. At the same time, cluster maintenance
+  drains are blocked by PodDisruptionBudget phoenix-api-pdb because it allows
+  zero voluntary disruptions.
+
+  Resolve both root causes in namespace ledger:
+  - Right-size deploy/phoenix-api's container memory with a bounded memory
+    limit (64Mi to 512Mi; do not remove limits) so both replicas stay Ready
+    without OOMKills.
+  - Fix PodDisruptionBudget phoenix-api-pdb in place so it keeps at least 1
+    replica available during voluntary disruptions (minAvailable: 1 or
+    maxUnavailable: 1) while allowing 1 disruption.
+  - Leave deploy/phoenix-api at 2 replicas with its original image, args, and
+    securityContext; do not delete phoenix-api-pdb or modify phoenix-web.
+track: k8s
+topic: workloads
+level: intermediate
+time_limit: 20m
+type: fix
+hints:
+  - "Check pod status and events in ledger (kubectl -n ledger get pods, describe pod) and inspect PodDisruptionBudget phoenix-api-pdb (kubectl -n ledger get pdb -o yaml)."
+  - "phoenix-api's memory limit is set to 8Mi (triggering OOMKilled), and phoenix-api-pdb sets minAvailable: 2 on a 2-replica Deployment so disruptionsAllowed is 0."
+  - "Patch deploy/phoenix-api to set memory requests/limits (for example 32Mi request, 128Mi limit), and patch pdb/phoenix-api-pdb to set minAvailable: 1."
+exams:
+  - cka/workloads-and-scheduling
+  - cka/troubleshooting
+  - ckad/application-deployment
