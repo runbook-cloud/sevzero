@@ -34,6 +34,9 @@ jobs:
         with:
           app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
           private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Enqueue approved PRs into merge queue
         env:
