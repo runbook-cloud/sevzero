@@ -1,0 +1,16 @@
+spec_version: 1
+model_answer: |
+  /usr/local/lib/ledger/start-shardd still set ulimit -Sn 64 from when Ledger
+  had 40 shards, so after shard count grew to 120, phoenix-shardd hit EMFILE
+  and failed to serve. /var/log/ledger/shardd.log logged Too many open files,
+  /proc/<pid>/limits confirmed soft Max open files of 64, and start-shardd
+  showed the hardcoded ulimit line. Raising NOFILE live via prlimit (or raising
+  ulimit -Sn in start-shardd and restarting) lets phoenix-shardd open all 120
+  shards immediately. Persist a right-sized NOFILE limit in start-shardd or
+  systemd LimitNOFILE= and alert when open FDs near the soft limit.
+checklist:
+  root_cause: "start-shardd launched phoenix-shardd with ulimit -Sn 64, causing EMFILE when opening all 120 shard files under /var/lib/ledger/shards."
+  evidence: "/var/log/ledger/shardd.log reported Too many open files (EMFILE), /proc/<pid>/limits showed soft Max open files of 64, and start-shardd set ulimit -Sn 64."
+  ruled_out: "Ruled out system-wide FD exhaustion (ENFILE) and missing shard data by checking /proc/sys/fs/file-nr headroom and confirming all 120 shard-*.dat files exist."
+  mitigation: "Raise the live process limit via prlimit --pid <pid> --nofile=4096:4096 (or update start-shardd and restart) so all 120 shards open immediately."
+  prevention: "Persist a right-sized NOFILE limit in start-shardd or systemd LimitNOFILE= with shard-growth headroom and alert when process FD usage nears soft limits."

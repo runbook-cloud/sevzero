@@ -1,0 +1,17 @@
+spec_version: 1
+model_answer: |
+  Two faults broke phoenix-worker: DEBUG_DUMP=1 in /etc/ledger/dumper.conf
+  drove wren-dumper to fill /var/spool/ledger past phoenix-worker's 5 MiB
+  limit, and /etc/ledger/worker.conf set WORK_DIR=/var/spool/ledger/missing
+  instead of /var/spool/ledger/active. worker.log and dumper.log proved
+  continuous 1 MiB debug-*.dump writes alongside the spool-limit and missing
+  WORK_DIR refusals. Setting DEBUG_DUMP=0, deleting debug-*.dump, fixing
+  WORK_DIR to /var/spool/ledger/active, and starting phoenix-worker restores
+  heartbeats in /var/run/ledger/worker.status. Default dump flags off with
+  quotas, validate config paths before deploy, and supervise phoenix-worker.
+checklist:
+  root_cause: "DEBUG_DUMP=1 in /etc/ledger/dumper.conf drove wren-dumper to fill /var/spool/ledger above 5 MiB while /etc/ledger/worker.conf set WORK_DIR to nonexistent /var/spool/ledger/missing."
+  evidence: "/var/log/ledger/worker.log showed spool-limit and missing WORK_DIR errors, dumper.log showed continuous debug-*.dump writes, and /var/spool/ledger/active existed on disk."
+  ruled_out: "Ruled out a single-fault fix: deleting dumps without DEBUG_DUMP=0 lets wren-dumper refill /var/spool/ledger, and clearing space alone still fails on the bad WORK_DIR."
+  mitigation: "Set DEBUG_DUMP=0 in dumper.conf, delete debug-*.dump files, set WORK_DIR=/var/spool/ledger/active in worker.conf, and start phoenix-worker in the background."
+  prevention: "Default diagnostic dump flags off with TTL and disk quotas, validate WORK_DIR paths before rollout, and supervise phoenix-worker with systemd and alerting."

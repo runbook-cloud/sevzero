@@ -122,3 +122,26 @@ func (a *app) completeReviewTargets(_ *cobra.Command, args []string, toComplete 
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
+
+func (a *app) completeDebriefTargets(_ *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+	if len(args) > 0 {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	store := a.store()
+	all, err := store.List()
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	records, _ := store.Records()
+	passed := passedSessionIDs(records)
+	out := make([]string, 0, len(all))
+	for _, s := range all {
+		if !isDebriefEligible(s, passed) {
+			continue
+		}
+		if strings.HasPrefix(s.ID, toComplete) {
+			out = append(out, fmt.Sprintf("%s\t%s (%s)", s.ID, s.DisplayScenario(), s.State))
+		}
+	}
+	return out, cobra.ShellCompDirectiveNoFileComp
+}

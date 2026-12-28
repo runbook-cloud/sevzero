@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  Two faults in ledger masked each other: deploy/phoenix-web set dnsPolicy:
+  None with unreachable nameserver 192.0.2.53 causing DNS timeouts, and
+  svc/phoenix-api selected app=phoenix-api-legacy instead of app=phoenix-api
+  so EndpointSlices were empty. Inspecting deploy/phoenix-web and
+  /etc/resolv.conf proved the broken 192.0.2.53 nameserver, while
+  kubectl get endpointslices and pod labels proved the Service selector
+  mismatch. Patching svc/phoenix-api to app=phoenix-api and deploy/phoenix-web
+  to dnsPolicy: ClusterFirst without dnsConfig restores HTTP 200 cleanly.
+  Validate Service selectors against pod templates in CI, restrict dnsPolicy:
+  None overrides, and run synthetic service probes.
+checklist:
+  root_cause: "deploy/phoenix-web used dnsPolicy: None pointing at unreachable nameserver 192.0.2.53 while svc/phoenix-api selected app=phoenix-api-legacy instead of app=phoenix-api."
+  evidence: "phoenix-web's pod spec and /etc/resolv.conf showed nameserver 192.0.2.53, and EndpointSlices for svc/phoenix-api were empty due to the label mismatch against phoenix-api pods."
+  ruled_out: "Ruled out a cluster CoreDNS outage or single-layer fault because CoreDNS was healthy and fixing either DNS or the Service selector alone still left HTTP 000 failures."
+  mitigation: "Patch svc/phoenix-api selector to app=phoenix-api and patch deploy/phoenix-web to dnsPolicy: ClusterFirst while removing dnsConfig, then verify live HTTP 200."
+  prevention: "Validate Service selectors against pod templates in CI/admission control, restrict dnsPolicy: None overrides, and monitor end-to-end service reachability."

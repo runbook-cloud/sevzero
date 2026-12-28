@@ -55,15 +55,17 @@ func tarEntries(t *testing.T, archive []byte) map[string]*tar.Header {
 func TestBuildContextExcludesSolutionAndDotfiles(t *testing.T) {
 	dir := t.TempDir()
 	writeFiles(t, dir, map[string]string{
-		"Dockerfile":         "FROM scratch\n",
-		"scenario.yaml":      "id: x\n",
-		"setup.sh":           "#!/bin/bash\n",
-		"check.sh":           "#!/bin/bash\n",
-		"solution.sh":        "#!/bin/bash\necho secret\n",
-		".git/HEAD":          "ref: refs/heads/main\n",
-		".env":               "SECRET=1\n",
-		"nested/data.txt":    "data\n",
-		"nested/solution.sh": "nested secret\n",
+		"Dockerfile":          "FROM scratch\n",
+		"scenario.yaml":       "id: x\n",
+		"setup.sh":            "#!/bin/bash\n",
+		"check.sh":            "#!/bin/bash\n",
+		"solution.sh":         "#!/bin/bash\necho secret\n",
+		"debrief.yaml":        "spec_version: 1\nmodel_answer: debrief-secret\n",
+		".git/HEAD":           "ref: refs/heads/main\n",
+		".env":                "SECRET=1\n",
+		"nested/data.txt":     "data\n",
+		"nested/solution.sh":  "nested secret\n",
+		"nested/debrief.yaml": "nested debrief-secret\n",
 	})
 
 	archive, hash, err := BuildContext(dir)
@@ -76,13 +78,13 @@ func TestBuildContextExcludesSolutionAndDotfiles(t *testing.T) {
 			t.Errorf("build context is missing %s (has %v)", want, keys(entries))
 		}
 	}
-	for _, banned := range []string{"solution.sh", "nested/solution.sh", ".git/", ".git/HEAD", ".env"} {
+	for _, banned := range []string{"solution.sh", "nested/solution.sh", "debrief.yaml", "nested/debrief.yaml", ".git/", ".git/HEAD", ".env"} {
 		if _, ok := entries[banned]; ok {
 			t.Errorf("build context contains %s", banned)
 		}
 	}
 	if bytes.Contains(archive, []byte("secret")) {
-		t.Error("solution content leaked into the archive bytes")
+		t.Error("solution or debrief content leaked into the archive bytes")
 	}
 	if hdr := entries["setup.sh"]; hdr != nil && hdr.Mode&0o111 == 0 {
 		t.Errorf("setup.sh lost its executable bit: %o", hdr.Mode)

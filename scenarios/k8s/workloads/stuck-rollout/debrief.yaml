@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  A release updated deploy/phoenix-api in ledger to nonexistent image tag
+  agnhost:2.57-ledger.3, stalling the new ReplicaSet's surge pod in
+  ErrImagePull/ImagePullBackOff while the three old pods kept serving traffic.
+  kubectl rollout status showed the rollout stalled, describe on the waiting
+  pod proved ImagePullBackOff on 2.57-ledger.3, and rollout history confirmed
+  the prior healthy revision. Running kubectl -n ledger rollout undo
+  deploy/phoenix-api reverts in place to the exact prior ReplicaSet and scales
+  the failed ReplicaSet to zero without disrupting phoenix-web. Pin images by
+  registry-verified digest in CI, set progressDeadlineSeconds, and automate
+  rollback on pull failures.
+checklist:
+  root_cause: "A release updated deploy/phoenix-api to nonexistent image tag agnhost:2.57-ledger.3, stalling the new ReplicaSet in ErrImagePull/ImagePullBackOff."
+  evidence: "kubectl rollout status stalled, kubectl describe on the new pod showed ErrImagePull/ImagePullBackOff for tag 2.57-ledger.3, and rollout history showed the prior good revision."
+  ruled_out: "Ruled out an active outage or app crash because phoenix-web still received ok answers from the old ReplicaSet; deleting the stuck pod or pausing leaves the broken template."
+  mitigation: "Execute kubectl -n ledger rollout undo deploy/phoenix-api to revert in place to the exact previous ReplicaSet revision and clean up the failed surge pod."
+  prevention: "Verify and pin container images by immutable digest in CI prior to rollout, configure progressDeadlineSeconds, and automate rollback on failed image pulls."

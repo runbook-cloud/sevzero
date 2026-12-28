@@ -83,6 +83,7 @@ const (
 	FileCheck    = "check.sh"
 	FileChecks   = "checks.yaml"
 	FileSolution = "solution.sh"
+	FileDebrief  = "debrief.yaml"
 	FileDocker   = "Dockerfile"
 	FileCluster  = "cluster.yaml"
 	DirManifests = "manifests"

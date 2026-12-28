@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  /etc/systemd/networkd.conf.d/10-platform-networkd.conf enabled
+  ManageForeignRoutes=yes and ManageForeignRoutingPolicyRules=yes, so
+  restarting systemd-networkd purged the CNI table 200 route and 10.42.0.0/16
+  policy rule installed by wren-cni-routes.service, blackholing pod traffic.
+  ip rule show and ip route show table 200 showed both missing while pods and
+  Endpoints stayed healthy, and systemd-analyze cat-config systemd/networkd.conf
+  confirmed both flags were enabled. Setting both flags to no in a networkd.conf.d
+  drop-in, restarting systemd-networkd, and restarting wren-cni-routes.service
+  restores durable connectivity. Bake ManageForeign*=no into node images and
+  gate networkd reloads on CNI route survival checks.
+checklist:
+  root_cause: "systemd-networkd ran with ManageForeignRoutes=yes and ManageForeignRoutingPolicyRules=yes, flushing CNI routing table 200 and the 10.42.0.0/16 policy rule on restart."
+  evidence: "ip rule show and ip route show table 200 lacked the 10.42.0.0/16 rule and cni0 route while systemd-analyze cat-config systemd/networkd.conf showed both flags enabled."
+  ruled_out: "Ruled out Kubernetes Service, Endpoint, or pod failures because ledger pods and Endpoints stayed Ready, and ruled out restarting wren-cni-routes alone as non-durable."
+  mitigation: "Set ManageForeignRoutes=no and ManageForeignRoutingPolicyRules=no in /etc/systemd/networkd.conf.d/, restart systemd-networkd, then restart wren-cni-routes.service."
+  prevention: "Enforce ManageForeignRoutes=no and ManageForeignRoutingPolicyRules=no in node image builds and config management, and test CNI route persistence across networkd restarts."

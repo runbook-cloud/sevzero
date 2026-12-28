@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  The ReportSchedule CRD exposes status as a separate subresource, and Role
+  wren-operator in ledger granted access to reportschedules and cronjobs but
+  omitted patch on reportschedules/status, so the operator created both
+  CronJobs and then failed with HTTP 403 updating status. wren-operator logs
+  showed cannot write status (HTTP 403), and kubectl auth can-i patch
+  reportschedules --subresource=status -n ledger --as=system:serviceaccount:ledger:wren-operator
+  returned no. Patching Role wren-operator to add only patch on
+  reportschedules/status lets the operator mark both reports Scheduled.
+  Generate operator RBAC from controller code covering subresources and gate
+  ServiceAccount moves on automated can-i tests.
+checklist:
+  root_cause: "Role wren-operator in namespace ledger omitted RBAC permission to patch the reportschedules/status subresource in apiGroup ledger.internal."
+  evidence: "wren-operator logs reported HTTP 403 writing status while CronJobs existed, and kubectl auth can-i patch reportschedules --subresource=status returned no."
+  ruled_out: "Ruled out CRD or CronJob reconciliation failure because report-nightly-settlement and report-weekly-summary CronJobs were already created; patching status by hand does not fix the operator."
+  mitigation: "Add a least-privilege rule granting patch on reportschedules/status (group ledger.internal) to Role wren-operator in ledger so the operator updates status itself."
+  prevention: "Generate operator RBAC from controller annotations covering all subresources and gate ServiceAccount migrations on automated kubectl auth can-i checks."

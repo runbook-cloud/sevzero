@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  On control-plane3, /etc/kubernetes/manifests/kube-controller-manager.yaml
+  set --kubeconfig=/etc/kubernetes/controller-manager.config instead of
+  controller-manager.conf, leaving that static pod failing while the other
+  two control-plane nodes kept the API and phoenix-api serving. kubectl -n
+  kube-system get pods showed kube-controller-manager on control-plane3 not
+  Ready while all three nodes and etcd members were healthy, and its logs and
+  manifest confirmed the bad filename. Fixing --kubeconfig back to
+  /etc/kubernetes/controller-manager.conf on control-plane3 restores full
+  3-member redundancy without decoy files. Manage HA static manifests via
+  automation with path validation and alert on degraded static pod counts.
+checklist:
+  root_cause: "On control-plane3, /etc/kubernetes/manifests/kube-controller-manager.yaml set --kubeconfig=/etc/kubernetes/controller-manager.config instead of controller-manager.conf."
+  evidence: "kubectl -n kube-system get pods showed kube-controller-manager on control-plane3 not Ready, and its logs plus manifest inspection showed the missing controller-manager.config path."
+  ruled_out: "Ruled out etcd quorum loss, kubelet failure, or API server outage because all three nodes were Ready, etcdctl member list showed 3 started members, and phoenix-api kept serving."
+  mitigation: "Fix --kubeconfig to /etc/kubernetes/controller-manager.conf in /etc/kubernetes/manifests/kube-controller-manager.yaml on control-plane3 without creating a decoy config copy."
+  prevention: "Manage HA control-plane static manifests via config management with pre-apply path checks and alert on per-member control-plane static pod readiness loss."

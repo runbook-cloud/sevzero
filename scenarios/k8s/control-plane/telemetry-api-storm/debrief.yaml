@@ -1,0 +1,20 @@
+spec_version: 1
+model_answer: |
+  DaemonSet wren-telemetry in wren ran with POLL_INTERVAL_SECONDS=0,
+  CONCURRENCY=32, and empty RESOURCE_VERSION, flooding PriorityLevelConfiguration
+  wren-shared-api (1 share, Reject) with quorum LISTs while FlowSchema
+  wren-shared-api also matched ledger/phoenix-web and starved its endpoint
+  discovery with HTTP 429s. Logs from both workloads proved HTTP 429
+  throttling, ConfigMap wren-telemetry-config exposed the unthrottled quorum
+  settings, and FlowSchema wren-shared-api showed both ServiceAccounts sharing
+  the pool. First scope FlowSchema wren-shared-api to wren/wren-telemetry only,
+  then patch wren-telemetry-config to safe interval, concurrency, and
+  RESOURCE_VERSION=0 and rollout restart ds/wren-telemetry. Isolate telemetry
+  in dedicated APF pools, default agents to watch-cache reads, and alert on
+  APF 429s.
+checklist:
+  root_cause: "wren-telemetry fired unthrottled quorum LISTs (interval=0, concurrency=32, empty resourceVersion) while FlowSchema wren-shared-api placed ledger/phoenix-web in the same 1-share Reject APF pool."
+  evidence: "Both phoenix-web and wren-telemetry logged HTTP 429s, ConfigMap wren-telemetry-config showed unthrottled quorum settings, and FlowSchema wren-shared-api matched both ServiceAccounts."
+  ruled_out: "Ruled out phoenix-api failure or RBAC denial via HTTP 429 responses and healthy phoenix-api pods, and ruled out editing the ConfigMap without rolling out ds/wren-telemetry."
+  mitigation: "Remove ledger from FlowSchema wren-shared-api to stop blast radius immediately, set safe interval/concurrency and RESOURCE_VERSION=0 in wren-telemetry-config, and rollout restart ds/wren-telemetry."
+  prevention: "Isolate telemetry agents into dedicated APF pools, require watch-cache or informer clients with bounded concurrency in DaemonSets, and canary rollouts with APF 429 alerts."

@@ -1,0 +1,19 @@
+spec_version: 1
+model_answer: |
+  /etc/kubernetes/manifests/kube-scheduler.yaml on the node passed
+  --kubeconfig=/etc/kubernetes/scheduler.config instead of scheduler.conf,
+  putting kube-scheduler in CrashLoopBackOff so both phoenix-api pods stayed
+  Pending with no scheduling events. kubectl describe showed zero events on
+  the Pending pods despite node capacity, kube-scheduler-<node> was
+  CrashLoopBackOff in kube-system, and its logs confirmed missing
+  scheduler.config while scheduler.conf existed. Fixing --kubeconfig to
+  /etc/kubernetes/scheduler.conf in the static manifest lets kubelet restart
+  kube-scheduler, reclaim its lease, and place phoenix-api. Manage static
+  manifests with path validation, run HA control planes, and alert on
+  scheduler readiness and lease loss.
+checklist:
+  root_cause: "/etc/kubernetes/manifests/kube-scheduler.yaml passed --kubeconfig=/etc/kubernetes/scheduler.config instead of /etc/kubernetes/scheduler.conf, crash-looping kube-scheduler."
+  evidence: "Pending phoenix-api pods had zero scheduling events, kube-scheduler-<node> was in CrashLoopBackOff, and its logs reported missing /etc/kubernetes/scheduler.config."
+  ruled_out: "Ruled out insufficient node resources, taints, or affinity conflicts because a live scheduler emits FailedScheduling events; deleting the mirror pod alone replays the broken manifest."
+  mitigation: "Correct --kubeconfig to /etc/kubernetes/scheduler.conf in /etc/kubernetes/manifests/kube-scheduler.yaml on the node so kubelet restarts kube-scheduler and places phoenix-api."
+  prevention: "Manage static pod manifests declaratively with file-path validation before atomic swaps, run multi-node HA control planes, and alert on kube-scheduler readiness and lease renewal."

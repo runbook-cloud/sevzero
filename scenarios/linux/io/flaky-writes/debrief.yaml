@@ -1,0 +1,17 @@
+spec_version: 1
+model_answer: |
+  A resilience drill launched /usr/local/lib/ledger/phoenix-export under
+  fiu-run with libfiu injecting random EIO failures into posix/io/rw/write,
+  and the drill process was never replaced. /proc/<pid>/environ and maps
+  proved LD_PRELOAD, FIU_ENABLE, and libfiu were active inside phoenix-export
+  while direct writes to /var/lib/ledger/export succeeded. Stopping the drill
+  process and starting a clean detached exporter via start-export removes
+  libfiu without touching batch-0000.csv or the installed toolkit. Enforce
+  drill timeouts, verify clean /proc maps and environ on teardown, and alert
+  on unexpected LD_PRELOAD on production daemons.
+checklist:
+  root_cause: "phoenix-export was left running under fiu-run with libfiu preloaded, randomly failing posix/io/rw/write calls with EIO (failinfo=5)."
+  evidence: "/proc/<pid>/environ showed LD_PRELOAD and FIU_ENABLE for posix/io/rw/write, /proc/<pid>/maps mapped libfiu preload libraries, and /tmp/fiu-ctrl-<pid>.* existed."
+  ruled_out: "Ruled out disk or filesystem failure via healthy df, zero kernel errors, and error-free writes by other processes to /var/lib/ledger/export; fiu-ctrl alone leaves libfiu loaded."
+  mitigation: "Terminate the drill-started phoenix-export process and launch a clean instance through /usr/local/lib/ledger/start-export without altering export history or libfiu."
+  prevention: "Enforce automatic drill expiry and post-drill checks on /proc/<pid>/environ and /proc/<pid>/maps, and alert whenever production daemons carry LD_PRELOAD."

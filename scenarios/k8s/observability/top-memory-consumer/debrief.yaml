@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  One of four identical-spec cache Deployments in ledger (phoenix-cache-delta)
+  triggered a runtime memory leak holding ~96 MiB resident memory, driving
+  namespace memory pressure while staying below its 192Mi limit so it never
+  OOMKilled or restarted. Because kubectl get pods and describe looked
+  identical, kubectl top pods -n ledger --sort-by=memory proved which single
+  pod sat above 60Mi while the other three stayed under 25Mi, and pod labels
+  named its Deployment. Scaling only that runaway Deployment to 0 (or deleting
+  it) relieves memory pressure while preserving the three warm healthy caches
+  and metrics-server. Alert on working-set saturation before OOMKill and strip
+  memory-stress triggers from production builds.
+checklist:
+  root_cause: "A runtime memory leak inside one of four identical phoenix-cache Deployments (phoenix-cache-delta) held ~96 MiB resident memory while staying under its 192Mi limit."
+  evidence: "kubectl top pods -n ledger --sort-by=memory showed one phoenix-cache pod above 60Mi while the other three stayed below 25Mi, and pod labels mapped it to its Deployment."
+  ruled_out: "Ruled out manifest differences or crash loops via identical Ready specs with zero restarts, and ruled out deleting only the pod because the Deployment would recreate it."
+  mitigation: "Scale only the runaway phoenix-cache Deployment to 0 replicas (or delete it) while keeping the three healthy cache Deployments and metrics-server untouched."
+  prevention: "Alert on high memory working-set ratios before OOMKill, instrument cache memory bounds and heap profiling, and exclude stress/leak triggers from production binaries."
