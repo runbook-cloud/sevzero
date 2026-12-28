@@ -38,6 +38,13 @@
       "maxLength": 2000,
       "description": "The incident brief shown to the user before start. Markdown. Must not reveal the fix."
     },
+    "symptom": {
+      "type": "string",
+      "minLength": 20,
+      "maxLength": 600,
+      "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f][^\\x00-\\x1f\\x7f-\\x9f]{18,598}[^\\s\\x00-\\x1f\\x7f-\\x9f]$",
+      "description": "Optional single-paragraph pager-alert symptom shown in blind mode (`sev start --blind`). Must not reveal root cause, topic, or telling words from the scenario id or title."
+    },
     "track": {
       "enum": ["linux", "k8s"]
     },

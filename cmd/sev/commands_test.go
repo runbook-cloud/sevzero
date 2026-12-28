@@ -307,7 +307,7 @@ func TestShellAndAppHelpers(t *testing.T) {
 				Description: "Demo description",
 				Steps:       []scenario.Step{{Title: "s1", Prompt: "do it"}},
 			}
-			a.printBrief(spec)
+			a.printBrief(spec, false)
 			if !strings.Contains(out.String(), tc.wantBrief) {
 				t.Errorf("printBrief(%s) missing %q:\n%s", tc.typ, tc.wantBrief, out.String())
 			}

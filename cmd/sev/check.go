@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/runbook-cloud/sevzero/internal/history"
 	"github.com/runbook-cloud/sevzero/internal/runtime"
 	"github.com/runbook-cloud/sevzero/internal/scenario"
 	"github.com/runbook-cloud/sevzero/internal/session"
@@ -49,7 +50,11 @@ to keep is intact.`,
 			}
 			defer release()
 
-			fmt.Fprintf(a.err, "Checking %s (%s)\n", sess.ID, spec.ID)
+			if sess.IsHidden() {
+				fmt.Fprintf(a.err, "Checking %s\n", sess.ID)
+			} else {
+				fmt.Fprintf(a.err, "Checking %s (%s)\n", sess.ID, spec.ID)
+			}
 			res, err := rt.Check(ctx, spec, sess, runtime.CheckOptions{Flag: flag})
 			if err != nil {
 				if res.Output != "" {
@@ -67,6 +72,7 @@ to keep is intact.`,
 			if err := a.store().Record(session.Record{
 				Event: "check", SessionID: sess.ID, ScenarioID: spec.ID,
 				Passed: boolPtr(res.Passed), Elapsed: session.Duration(res.Elapsed), WithinLimit: &within,
+				Blind: sess.Blind,
 			}); err != nil {
 				return err
 			}
@@ -75,7 +81,20 @@ to keep is intact.`,
 				clock += " (over the limit)"
 			}
 			if res.Passed {
+				wasHidden := sess.IsHidden()
+				if wasHidden {
+					sess.Revealed = true
+					if err := a.store().Save(sess); err != nil {
+						return err
+					}
+				}
 				fmt.Fprintf(a.out, "\nPASSED  %s, hints used %d. Run `sev stop` to tear the environment down.\n", clock, sess.HintsUsed)
+				if wasHidden {
+					fmt.Fprintf(a.out, "\nScenario revealed: %s — %s\n", spec.ID, spec.Title)
+					if spec.Incident != nil {
+						fmt.Fprint(a.out, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
+					}
+				}
 				return nil
 			}
 			switch spec.Type {

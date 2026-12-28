@@ -13,6 +13,10 @@ description: |
     so it stays running and writes fresh heartbeats to /var/run/ledger/worker.status.
 
   Leave /usr/local/lib/ledger scripts intact; diagnose and fix both root causes.
+symptom: >-
+  Pager alert: heartbeats from the background ledger processor on this host
+  have stopped, and /var/spool/ledger has grown rapidly past its 5 MiB alert
+  threshold.
 track: linux
 topic: disk
 level: intermediate

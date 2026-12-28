@@ -104,3 +104,12 @@ func ImageTag(spec *scenario.Spec, hash string) string {
 	}
 	return "sevzero/" + strings.ReplaceAll(spec.ID, "/", "-") + ":" + hash
 }
+
+// BlindImageTag names the image built for a blind-mode session so neither
+// docker ps nor build output exposes the scenario ID.
+func BlindImageTag(hash string) string {
+	if len(hash) > 12 {
+		hash = hash[:12]
+	}
+	return "sevzero/blind:" + hash
+}

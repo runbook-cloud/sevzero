@@ -26,6 +26,10 @@ description: |
   Fixed means: `phoenix-api-hpa` reports `ScalingActive=True` with live
   CPU utilization populated, `phoenix-api` has scaled to at least 2 Ready
   replicas, and all supporting workloads remain intact.
+symptom: >-
+  Pager alert: heavy traffic from wren-load in namespace ledger is saturating
+  the backend Deployment, yet its replica count stays at 1 and automatic
+  horizontal expansion reports <unknown>/50%.
 track: k8s
 topic: resources
 level: intermediate

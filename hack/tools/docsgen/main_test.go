@@ -233,6 +233,7 @@ func TestGenerateAndCheckAndDriftDetection(t *testing.T) {
 func TestRenderScenarioNotesEscapesParentheses(t *testing.T) {
 	t.Parallel()
 	got := renderScenarioNotes(scenarioMeta{
+		ID:       "k8s/networking/dns-storm",
 		Fidelity: "simulated",
 		Incident: &incidentMeta{
 			SourceURL: "https://example.com/postmortems/Outage_(DNS)",
@@ -242,6 +243,50 @@ func TestRenderScenarioNotesEscapesParentheses(t *testing.T) {
 	want := "[simulated](fidelity.md), [incident (2024-12-11)](https://example.com/postmortems/Outage_%28DNS%29)"
 	if got != want {
 		t.Fatalf("renderScenarioNotes() = %q, want %q", got, want)
+	}
+}
+
+func TestBlindReplayHidesIncidentAndStaysNeutral(t *testing.T) {
+	t.Parallel()
+	dir := makeFixtureRepo(t)
+	writeFixtureFile(t, dir, "scenarios/k8s/networking/replay-01/scenario.yaml", `spec_version: 1
+id: k8s/networking/replay-01
+title: Incident replay 01
+track: k8s
+topic: networking
+level: advanced
+time_limit: 30m
+type: fix
+fidelity: approximated
+fidelity_note: "Approximated on a single-node kind cluster rather than a multi-region fleet."
+incident:
+  source_url: https://example.com/postmortems/secret-real-world-outage
+  date: "2024-07-19"
+  summary: "Secret public postmortem summary that must not appear in docs."
+exams:
+  - sre/incident-response
+`)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"--root", dir}, &stdout, &stderr); code != 0 {
+		t.Fatalf("docsgen failed with exit %d: %s", code, stderr.String())
+	}
+	scenBytes, err := os.ReadFile(filepath.Join(dir, "docs/scenarios.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	scen := string(scenBytes)
+	wantReplayRow := "| `k8s/networking/replay-01` | fix | advanced | 30m | kind | Incident replay 01 | [approximated](fidelity.md) |"
+	if !strings.Contains(scen, wantReplayRow) {
+		t.Fatalf("docs/scenarios.md missing neutral replay row %q:\n%s", wantReplayRow, scen)
+	}
+	for _, forbidden := range []string{"secret-real-world-outage", "2024-07-19", "Secret public postmortem"} {
+		if strings.Contains(scen, forbidden) {
+			t.Errorf("docs/scenarios.md leaked replay incident detail %q:\n%s", forbidden, scen)
+		}
+	}
+	// Non-replay scenario must still retain its incident link.
+	if !strings.Contains(scen, "[incident (2019-01-07)](https://example.com/postmortems/2019-01-07-dns)") {
+		t.Errorf("non-replay scenario lost incident link:\n%s", scen)
 	}
 }
 

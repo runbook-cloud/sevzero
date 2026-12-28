@@ -11,6 +11,9 @@ description: |
   revision that ran before it, and leave nothing of the failed release
   running or pending. The Deployment is not to be deleted, recreated,
   paused or scaled, and phoenix-web is not to be touched.
+symptom: >-
+  Pager alert: phoenix-api in namespace ledger has an unready replica lingering
+  since last night's change, while older replicas continue answering traffic.
 track: k8s
 topic: workloads
 level: beginner

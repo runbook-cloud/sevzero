@@ -33,6 +33,12 @@ func ResolveSession(store *session.Store, ref string) (*session.Session, error) 
 	}
 	trimmed := strings.TrimSuffix(ref, "/")
 	for _, s := range all {
+		if s.IsHidden() {
+			if s.ID == trimmed {
+				return s, nil
+			}
+			continue
+		}
 		if s.ID == trimmed || s.ScenarioID == trimmed || strings.HasSuffix(s.ScenarioID, "/"+trimmed) {
 			return s, nil
 		}
@@ -47,12 +53,12 @@ func LoadTranscript(sess *session.Session, raw bool, tail int) (string, error) {
 	data, err := os.ReadFile(sess.TranscriptPath())
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("no transcript found for session %s (%s); attach a shell with `sev shell` to record one", sess.ID, sess.ScenarioID)
+			return "", fmt.Errorf("no transcript found for session %s (%s); attach a shell with `sev shell` to record one", sess.ID, sess.DisplayScenario())
 		}
 		return "", fmt.Errorf("read transcript for session %s: %w", sess.ID, err)
 	}
 	if len(data) == 0 {
-		return "", fmt.Errorf("transcript for session %s (%s) is empty", sess.ID, sess.ScenarioID)
+		return "", fmt.Errorf("transcript for session %s (%s) is empty", sess.ID, sess.DisplayScenario())
 	}
 	content := string(data)
 	if !raw {

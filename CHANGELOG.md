@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Non-certification `sre` practice track (`internal/exam`: `IsTrack`, `Certifications()`, `Tracks()`, 8 weighted domains summing to 100 under `Revision: sevzero-sre-v1`) kept strictly separate from CNCF Kubestronaut and LFCS certification tables, pass-mark lines, zero-argument `sev next`, and unfiltered `sev history` weakest-domain summaries.
 - CLI and schema support for `sre` across `sev exam [sre]`, `sev list --exam sre`, `sev next sre`, `sev mock sre`, `sev history --exam sre`, shell completions, `spec/scenario.schema.json`, `spec/scenario-format.md`, and `hack/tools/docsgen` (`<!-- gen:track-counts -->`).
 - Tagged 46 existing hands-on `fix` scenarios across all eight `sre` domains (preserving all existing certification tags within the 6-tag limit) and added the `sre` practice-track coverage section to `docs/exam-coverage.md`.
+- Blind troubleshooting mode across Docker, kind, and Lima VM runtimes (`sev start --blind [--track ...] [--domain ...] [--level ...]`, `sev reveal`, `sev mock interview --blind`, `sev mock sre --blind`):
+  - Optional pager-alert `symptom` field (20-600 chars, single paragraph, no control characters) in `spec/scenario.schema.json`, `spec/scenario-format.md`, and `internal/scenario`, populated on an initial batch of 20 hands-on `fix` scenarios; blind runs only select scenarios defining `symptom` and never fall back to `description`.
+  - Anonymized blind session IDs (`blind-<hex>`) and strict leak isolation across Docker container/image/hostname/labels/build output, kind cluster/kubeconfig/shell env, Lima VM instance/extra disk names, `BaseEnv` (`SEV_SCENARIO_ID` omitted on non-CTF blind runs), CLI command output, `sev history`, `sev exam` scorecards, `sev review`, warm-cluster fallbacks, and shell completions until `sev check` passes or `sev reveal` is run.
+  - Blind incident replay (`replay-*`) postmortem hiding in generated `docs/scenarios.md` (`hack/tools/docsgen`) and `sev list --json`.
+  - Automated blind-mode leak tests across Docker, kind, VM, CLI commands, and completions, plus a repository-wide telling-word check ensuring `symptom` text never reuses identifying words from scenario IDs or titles.
 
 ### Changed
 

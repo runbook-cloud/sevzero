@@ -56,7 +56,7 @@ func newStopCmd(a *app) *cobra.Command {
 					errs = append(errs, fmt.Errorf("%s: %w", sess.ID, err))
 					continue
 				}
-				fmt.Fprintf(a.out, "Stopped %s (%s) after %s.\n", sess.ID, sess.ScenarioID, fmtDuration(sess.Elapsed(a.now())))
+				fmt.Fprintf(a.out, "Stopped %s (%s) after %s.\n", sess.ID, sess.DisplayScenario(), fmtDuration(sess.Elapsed(a.now())))
 			}
 			if warmSitting != nil {
 				if err := a.teardownWarmCluster(ctx, warmSitting); err != nil {
@@ -86,5 +86,5 @@ func (a *app) stopSession(ctx context.Context, store *session.Store, sess *sessi
 	if err := store.Stop(sess); err != nil {
 		return err
 	}
-	return store.Record(session.Record{Event: "stop", SessionID: sess.ID, ScenarioID: sess.ScenarioID, Elapsed: session.Duration(sess.Elapsed(a.now()))})
+	return store.Record(session.Record{Event: "stop", SessionID: sess.ID, ScenarioID: sess.ScenarioID, Blind: sess.Blind, Elapsed: session.Duration(sess.Elapsed(a.now()))})
 }

@@ -15,6 +15,10 @@ description: |
     pods on port 8080.
   - Leave deploy/phoenix-api untouched, keep phoenix-web's original image,
     command, and securityContext, and do not delete or recreate resources.
+symptom: >-
+  Pager alert: phoenix-web in namespace ledger cannot reach
+  http://phoenix-api.ledger.svc.cluster.local:8080/hostname and is logging HTTP
+  000 on every request.
 track: k8s
 topic: networking
 level: intermediate

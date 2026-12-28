@@ -25,6 +25,10 @@ description: |
   - Leave all Deployments, Services, and the running phoenix-api pod
     untouched (do not edit, scale, restart, or recreate them).
   - Clean up any debug pods you create before running sev check.
+symptom: >-
+  Pager alert: after a platform maintenance window, phoenix-web in namespace
+  ledger can no longer reach phoenix-api on TCP port 8080, while peer service
+  phoenix-archive on port 8080 still answers.
 track: k8s
 topic: networking
 level: intermediate

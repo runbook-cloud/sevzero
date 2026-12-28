@@ -13,6 +13,10 @@ description: |
   Repair the kubelet unit configuration itself rather than working around
   it with extra files or symlinks. Do not delete the worker node or modify
   Deployment phoenix-api in namespace ledger.
+symptom: >-
+  Pager alert: a compute machine in this cluster stopped heartbeating, and
+  Deployment phoenix-api in namespace ledger is unable to reconcile on its
+  target pool.
 track: k8s
 topic: control-plane
 level: intermediate

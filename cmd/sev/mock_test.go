@@ -255,7 +255,7 @@ func TestMockStartupCreditOnStartAndStatus(t *testing.T) {
 	// Advance 5m before starting the scenario.
 	*now = now.Add(5 * time.Minute)
 	out.Reset()
-	if err := a.startScenario(context.Background(), first, true, true); err != nil {
+	if err := a.startScenario(context.Background(), first, true, true, false); err != nil {
 		t.Fatalf("startScenario(%s): %v", first, err)
 	}
 	if !strings.Contains(out.String(), "+1m15s cluster startup credited") {
@@ -275,7 +275,7 @@ func TestMockStartupCreditOnStartAndStatus(t *testing.T) {
 	}
 
 	// Starting a scenario NOT in the sitting does not credit startup time.
-	if err := a.startScenario(context.Background(), "k8s/other/unrelated", true, true); err != nil {
+	if err := a.startScenario(context.Background(), "k8s/other/unrelated", true, true, false); err != nil {
 		t.Fatalf("startScenario(unrelated): %v", err)
 	}
 	sitting, err = mock.Load(a.opts.home)
@@ -525,7 +525,7 @@ func TestMockWarmClusterReuseFallbackAndTeardown(t *testing.T) {
 	}
 
 	// Starting a second compatible scenario while item 1 is still active on the warm cluster is refused.
-	if err := a.startScenario(context.Background(), "k8s/networking/short-net", true, true); err == nil || !strings.Contains(err.Error(), "currently in use") {
+	if err := a.startScenario(context.Background(), "k8s/networking/short-net", true, true, false); err == nil || !strings.Contains(err.Error(), "currently in use") {
 		t.Fatalf("expected warm cluster in-use error, got %v", err)
 	}
 

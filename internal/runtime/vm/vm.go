@@ -130,8 +130,11 @@ func (r *Runtime) Start(ctx context.Context, spec *scenario.Spec, sess *session.
 
 	var diskNames []string
 	if spec.VM != nil {
-		for _, d := range spec.VM.ExtraDisks {
+		for i, d := range spec.VM.ExtraDisks {
 			diskName := instance + "-" + d.Name
+			if sess.Blind {
+				diskName = fmt.Sprintf("%s-disk-%d", instance, i+1)
+			}
 			fmt.Fprintf(r.out, "creating VM disk %s (%s)\n", diskName, d.Size)
 			res, err := r.run(ctx, command{
 				name: r.lima,
@@ -256,7 +259,18 @@ func (r *Runtime) Shell(ctx context.Context, sess *session.Session, transcript i
 			}
 		}
 	}
-	return r.interactive(ctx, name, args, r.environ())
+	env := r.environ()
+	if sess.Blind {
+		filtered := make([]string, 0, len(env))
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "SEV_SCENARIO_ID=") {
+				continue
+			}
+			filtered = append(filtered, kv)
+		}
+		env = filtered
+	}
+	return r.interactive(ctx, name, args, env)
 }
 
 // Check runs check.sh inside the VM and maps its exit code to a verdict.

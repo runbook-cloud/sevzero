@@ -665,7 +665,7 @@ func TestEnsureImage(t *testing.T) {
 		var out bytes.Buffer
 		rt := d.newRuntime(t, Options{Out: &out, DockerBinary: "/nonexistent/docker"})
 
-		if err := rt.ensureImage(context.Background(), "sevzero/test:abc", []byte("tar")); err != nil {
+		if err := rt.ensureImage(context.Background(), "sevzero/test:abc", []byte("tar"), false); err != nil {
 			t.Fatalf("ensureImage: %v", err)
 		}
 		if out.Len() != 0 {
@@ -690,7 +690,7 @@ func TestEnsureImage(t *testing.T) {
 		var out bytes.Buffer
 		rt := d.newRuntime(t, Options{Out: &out, DockerBinary: cli})
 
-		if err := rt.ensureImage(context.Background(), "sevzero/test:new", []byte("tar-payload")); err != nil {
+		if err := rt.ensureImage(context.Background(), "sevzero/test:new", []byte("tar-payload"), false); err != nil {
 			t.Fatalf("ensureImage(build): %v", err)
 		}
 		if !strings.Contains(out.String(), "building image sevzero/test:new") {
@@ -714,7 +714,7 @@ func TestEnsureImage(t *testing.T) {
 		cli := makeFakeDockerCLI(t, "echo 'syntax error in Dockerfile' >&2; exit 1")
 		rt := d.newRuntime(t, Options{DockerBinary: cli})
 
-		err := rt.ensureImage(context.Background(), "sevzero/test:fail", []byte("tar"))
+		err := rt.ensureImage(context.Background(), "sevzero/test:fail", []byte("tar"), false)
 		if err == nil || !strings.Contains(err.Error(), "docker build failed") || !strings.Contains(err.Error(), "syntax error in Dockerfile") {
 			t.Fatalf("ensureImage(fail) = %v", err)
 		}
@@ -728,7 +728,7 @@ func TestEnsureImage(t *testing.T) {
 		cli := makeFakeDockerCLI(t, "cat >/dev/null; exit 0")
 		rt := d.newRuntime(t, Options{DockerBinary: cli})
 
-		err := rt.ensureImage(context.Background(), "sevzero/test:ghost", []byte("tar"))
+		err := rt.ensureImage(context.Background(), "sevzero/test:ghost", []byte("tar"), false)
 		if err == nil || !strings.Contains(err.Error(), "missing after build") {
 			t.Fatalf("ensureImage(missing) = %v", err)
 		}

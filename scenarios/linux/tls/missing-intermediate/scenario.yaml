@@ -12,6 +12,10 @@ description: |
   Make the reporter's pulls succeed. The reporter's trust bundle stays
   what policy says it is, and the gateway serves the certificate the PKI
   team issued.
+symptom: >-
+  Pager alert: since 02:00, every periodic settlement pull from
+  phoenix-reporter to phoenix-gateway has been failing after last night's
+  scheduled change.
 track: linux
 topic: tls
 level: intermediate

@@ -147,15 +147,24 @@ func (r *Runtime) Start(ctx context.Context, spec *scenario.Spec, sess *session.
 
 	archive, hash, err := BuildContext(spec.Dir)
 	if err != nil {
+		if sess.Blind {
+			return errors.New("build scenario context failed")
+		}
 		return err
 	}
 	tag := ImageTag(spec, hash)
-	if err := r.ensureImage(ctx, tag, archive); err != nil {
+	if sess.Blind {
+		tag = BlindImageTag(hash)
+	}
+	if err := r.ensureImage(ctx, tag, archive, sess.Blind); err != nil {
 		return err
 	}
 
 	img, err := r.cli.ImageInspect(ctx, tag)
 	if err != nil {
+		if sess.Blind {
+			return fmt.Errorf("inspect scenario image: %w", err)
+		}
 		return fmt.Errorf("inspect image %s: %w", tag, err)
 	}
 	user := ""
@@ -163,6 +172,9 @@ func (r *Runtime) Start(ctx context.Context, spec *scenario.Spec, sess *session.
 		user = img.Config.User
 	}
 	if err := policy.CheckImageUser(user, privs); err != nil {
+		if sess.Blind {
+			return fmt.Errorf("scenario image: %w", err)
+		}
 		return fmt.Errorf("image %s: %w", tag, err)
 	}
 
@@ -170,16 +182,26 @@ func (r *Runtime) Start(ctx context.Context, spec *scenario.Spec, sess *session.
 	if err := policy.CheckHostConfig(hc, privs); err != nil {
 		return err
 	}
+	hostname := spec.Name()
+	scenarioLabel := spec.ID
+	var env []string
+	if sess.Blind {
+		hostname = sess.ID
+		scenarioLabel = "blind"
+	}
+	if !sess.Blind || spec.Type == scenario.TypeCTF {
+		env = []string{"SEV_SCENARIO_ID=" + spec.ID}
+	}
 	cfg := &container.Config{
 		Image:      tag,
-		Hostname:   spec.Name(),
+		Hostname:   hostname,
 		Entrypoint: []string{"sleep"},
 		Cmd:        []string{"2147483647"},
-		Env:        []string{"SEV_SCENARIO_ID=" + spec.ID},
+		Env:        env,
 		Labels: map[string]string{
 			labelManaged:  "true",
 			labelSession:  sess.ID,
-			labelScenario: spec.ID,
+			labelScenario: scenarioLabel,
 		},
 	}
 	created, err := r.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
@@ -224,25 +246,42 @@ func (r *Runtime) stopTeardown(ctx context.Context, sess *session.Session) {
 }
 
 // ensureImage builds tag from archive unless it already exists locally.
-func (r *Runtime) ensureImage(ctx context.Context, tag string, archive []byte) error {
+// When blind is true, build progress streaming is suppressed and errors are
+// sanitized so Dockerfile steps and tags cannot leak scenario identity.
+func (r *Runtime) ensureImage(ctx context.Context, tag string, archive []byte, blind bool) error {
 	if _, err := r.cli.ImageInspect(ctx, tag); err == nil {
 		return nil
 	}
-	fmt.Fprintf(r.out, "building image %s\n", tag)
+	if blind {
+		fmt.Fprintln(r.out, "building scenario image...")
+	} else {
+		fmt.Fprintf(r.out, "building image %s\n", tag)
+	}
 	cmd := exec.CommandContext(ctx, r.docker, "build", "--tag", tag, "--progress", "plain", "-")
 	cmd.Stdin = bytes.NewReader(archive)
 	var tail tailBuffer
-	out := &lockedWriter{w: r.out}
-	cmd.Stdout = io.MultiWriter(out, &tail)
-	cmd.Stderr = io.MultiWriter(out, &tail)
+	if blind {
+		cmd.Stdout = &tail
+		cmd.Stderr = &tail
+	} else {
+		out := &lockedWriter{w: r.out}
+		cmd.Stdout = io.MultiWriter(out, &tail)
+		cmd.Stderr = io.MultiWriter(out, &tail)
+	}
 	cmd.Env = append(os.Environ(), "DOCKER_BUILDKIT=1")
 	if r.host != "" && os.Getenv("DOCKER_HOST") == "" {
 		cmd.Env = append(cmd.Env, "DOCKER_HOST="+r.host)
 	}
 	if err := cmd.Run(); err != nil {
+		if blind {
+			return fmt.Errorf("docker build failed (output suppressed in blind mode): %w", err)
+		}
 		return fmt.Errorf("docker build failed: %w\n%s", err, tail.String())
 	}
 	if _, err := r.cli.ImageInspect(ctx, tag); err != nil {
+		if blind {
+			return fmt.Errorf("scenario image missing after build: %w", err)
+		}
 		return fmt.Errorf("image %s missing after build: %w", tag, err)
 	}
 	return nil

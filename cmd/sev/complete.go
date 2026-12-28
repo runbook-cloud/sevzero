@@ -74,7 +74,7 @@ func (a *app) completeSessions(_ *cobra.Command, _ []string, toComplete string) 
 	out := make([]string, 0, len(active))
 	for _, s := range active {
 		if strings.HasPrefix(s.ID, toComplete) {
-			out = append(out, fmt.Sprintf("%s\t%s", s.ID, s.ScenarioID))
+			out = append(out, fmt.Sprintf("%s\t%s", s.ID, s.DisplayScenario()))
 		}
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp
@@ -91,11 +91,17 @@ func (a *app) completeActiveScenarios(_ *cobra.Command, args []string, toComplet
 	seen := map[string]bool{}
 	out := make([]string, 0, len(active))
 	for _, s := range active {
-		if seen[s.ScenarioID] || !strings.HasPrefix(s.ScenarioID, toComplete) {
+		target := s.ScenarioID
+		desc := fmt.Sprintf("session %s", s.ID)
+		if s.IsHidden() {
+			target = s.ID
+			desc = "blind session"
+		}
+		if seen[target] || !strings.HasPrefix(target, toComplete) {
 			continue
 		}
-		seen[s.ScenarioID] = true
-		out = append(out, fmt.Sprintf("%s\tsession %s", s.ScenarioID, s.ID))
+		seen[target] = true
+		out = append(out, fmt.Sprintf("%s\t%s", target, desc))
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
@@ -111,7 +117,7 @@ func (a *app) completeReviewTargets(_ *cobra.Command, args []string, toComplete 
 	out := make([]string, 0, len(all))
 	for _, s := range all {
 		if strings.HasPrefix(s.ID, toComplete) {
-			out = append(out, fmt.Sprintf("%s\t%s (%s)", s.ID, s.ScenarioID, s.State))
+			out = append(out, fmt.Sprintf("%s\t%s (%s)", s.ID, s.DisplayScenario(), s.State))
 		}
 	}
 	return out, cobra.ShellCompDirectiveNoFileComp

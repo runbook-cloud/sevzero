@@ -18,6 +18,10 @@ description: |
   exporter's code is not to be changed. Fixed means fresh batches landing
   one after another, every one of them complete, with no new failure
   recorded and nothing left inside the exporter that could fail a write.
+symptom: >-
+  Pager alert: roughly one third of phoenix-export CSV batches have failed
+  since this morning, and the backlog under /var/lib/ledger/export is falling
+  behind.
 track: linux
 topic: io
 level: intermediate

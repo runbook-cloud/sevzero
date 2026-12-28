@@ -62,7 +62,7 @@ func BuildPostMortem(sess *session.Session, records []session.Record, cleanedTra
 	cmdCount, top := AnalyzeTranscript(cleanedTranscript)
 	return PostMortem{
 		SessionID:    sess.ID,
-		ScenarioID:   sess.ScenarioID,
+		ScenarioID:   sess.DisplayScenario(),
 		Outcome:      SessionOutcome(sess, records),
 		State:        sess.State,
 		StartedAt:    sess.StartedAt,

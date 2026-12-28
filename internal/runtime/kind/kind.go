@@ -374,18 +374,24 @@ func (r *Runtime) NodeShell(ctx context.Context, sess *session.Session, node str
 func (r *Runtime) shellEnv(sess *session.Session, kubeconfig string) []string {
 	env := []string{}
 	for _, kv := range r.environ() {
-		if strings.HasPrefix(kv, "KUBECONFIG=") || strings.HasPrefix(kv, "KUBECACHEDIR=") || strings.HasPrefix(kv, "SEV_CLUSTER=") {
+		if strings.HasPrefix(kv, "KUBECONFIG=") ||
+			strings.HasPrefix(kv, "KUBECACHEDIR=") ||
+			strings.HasPrefix(kv, "SEV_CLUSTER=") ||
+			strings.HasPrefix(kv, "SEV_SESSION_ID=") ||
+			strings.HasPrefix(kv, "SEV_SCENARIO_ID=") {
 			continue
 		}
 		env = append(env, kv)
 	}
-	return append(env,
+	env = append(env,
 		"KUBECONFIG="+kubeconfig,
 		"KUBECACHEDIR="+filepath.Join(filepath.Dir(kubeconfig), "kube-cache"),
 		"SEV_SESSION_ID="+sess.ID,
-		"SEV_SCENARIO_ID="+sess.ScenarioID,
-		"SEV_CLUSTER="+clusterNameFor(sess),
 	)
+	if !sess.Blind {
+		env = append(env, "SEV_SCENARIO_ID="+sess.ScenarioID)
+	}
+	return append(env, "SEV_CLUSTER="+clusterNameFor(sess))
 }
 
 func (r *Runtime) clusterNodes(ctx context.Context, cluster, kubeconfig, scenarioDir string) ([]string, error) {

@@ -16,6 +16,10 @@ description: |
   - Leave phoenix-api and phoenix-worker untouched, keep phoenix-web running
     with its original image, command, and securityContext, and do not bypass
     cluster DNS with hostAliases or static hosts entries.
+symptom: >-
+  Pager alert: phoenix-web and phoenix-worker in namespace ledger are failing
+  to reach phoenix-api and partner endpoints (*.rates.partner.internal), while
+  pods in kube-system are restarting repeatedly.
 track: k8s
 topic: networking
 level: advanced
