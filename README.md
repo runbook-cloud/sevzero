@@ -89,10 +89,10 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 | `sev exam [<exam>]` | Show all Kubestronaut and LFCS exams or one exam's domain scorecard. |
 | `sev next [<exam>]` | Recommend the highest-impact next scenario or quiz domain (`--start`, `--short`, `--level <lvl>`, `--json`). With no exam, picks the lowest-readiness hands-on exam. |
 | `sev quiz <exam>` | Practice multiple-choice questions with explanations and doc links (`--count N`, `--all`, `--domain <slug>`). |
-| `sev mock [<exam>\|interview]` | Start or inspect a timed exam sitting or 60m mixed interview drill (`--minutes N`, `--questions N`, `--short`, `--warm`, `--end`). |
+| `sev mock [<exam>\|interview]` | Start or inspect a timed exam sitting or 60m mixed interview drill (`--role sre\|platform\|devops` for a focused 45m interview drill, `--minutes N`, `--questions N`, `--short`, `--warm`, `--end`). |
 | `sev mock next` | Stop a passed mock session and start the next unpassed scenario (`--stop-previous`, `--no-shell`). |
 | `sev history` | Show recent runs, pass rate, average solve time, and weakest exam domains (`--exam <exam>`, `--failed`, `--limit N`, `--json`). |
-| `sev review [<id>]` | Review a session's post-mortem summary and transcript (`--tail N`, `--raw`), or export a local Markdown runbook from a passed session (`--export-runbook`, `--out <path>`, `--force`). |
+| `sev review [<id>]` | Review a session's post-mortem summary (including a triage scorecard: inspect/mutate balance, check attempts, blind repeats) and transcript (`--tail N`, `--raw`), or export a local Markdown runbook from a passed session (`--export-runbook`, `--out <path>`, `--force`). |
 | `sev init` | Clone or update scenarios and quizzes into `~/.sevzero/repo` (`--dir <path>`, `--ref <tag\|branch>`). |
 | `sev validate <target>` | Verify start -> fail -> solution -> pass -> stop (`<scenario>`, `--all`, `--since <rev>`, `--list`). |
 | `sev doctor` | Check local prerequisites (scenarios, quizzes, Docker, kind, kubectl, host tools). |

@@ -20,7 +20,7 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
   ├── internal/exam/        curriculum registry (KCNA, KCSA, CKA, CKAD, CKS, CKNE, LFCS) with domain weights
   ├── internal/quiz/        YAML multiple-choice question bank loader and interactive ask loop
   ├── internal/scorecard/   domain coverage and practice readiness calculation from runs.jsonl
-  ├── internal/mock/        timed exam sittings and mixed SRE interview playlists (--short, --warm)
+  ├── internal/mock/        timed exam sittings and mixed SRE interview playlists (--short, --warm, --role)
   └── internal/history/     run analytics and sev review post-mortem transcript summaries
 ```
 
