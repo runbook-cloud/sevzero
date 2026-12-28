@@ -1,0 +1,117 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wren-sync
+  namespace: wren
+  labels:
+    app: wren-sync
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wren-sync
+  template:
+    metadata:
+      labels:
+        app: wren-sync
+    spec:
+      serviceAccountName: wren-sync
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sync
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM INT
+              api=https://kubernetes.default.svc
+              sa=/var/run/secrets/kubernetes.io/serviceaccount
+              base="/apis/ledger.internal/v1/namespaces/wren/releasespecs"
+              say() { echo "$(date -u +%FT%TZ) wren-sync: $*"; }
+              call() {
+                if [ "$#" -gt 2 ]; then
+                  curl -s --max-time 5 -A wren-sync/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -H "Content-Type: $3" -d "$4" -w '\n%{http_code}' "$api$2" || true
+                else
+                  curl -s --max-time 5 -A wren-sync/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -w '\n%{http_code}' "$api$2" || true
+                fi
+              }
+              code_of() { printf '%s\n' "$1" | tail -n 1; }
+              why() { printf '%s' "$1" | tr -d '\n' | sed -n 's/.*"message":"\(.*\)","reason".*/\1/p' | sed 's/\\"/"/g'; }
+              while true; do
+                out=$(call GET "$base")
+                if [ "$(code_of "$out")" != "200" ]; then
+                  say "cannot list releasespecs (HTTP $(code_of "$out")): $(why "$out")"
+                  sleep 4
+                  continue
+                fi
+                names=$(printf '%s' "$out" | tr -d '\n' \
+                  | grep -Eo '"name":"[a-z0-9.-]*",("generateName":"[^"]*",)?"namespace":"wren"' \
+                  | sed 's/.*"name":"\([^"]*\)".*/\1/' | sort -u || true)
+                for name in $names; do
+                  one=$(call GET "$base/$name")
+                  if [ "$(code_of "$one")" != "200" ]; then
+                    say "$name: cannot read ReleaseSpec (HTTP $(code_of "$one")): $(why "$one")"
+                    continue
+                  fi
+                  flat=$(printf '%s' "$one" | tr -d '\n')
+                  spec=$(printf '%s' "$flat" | sed -n 's/.*"spec":{\([^}]*\)}.*/\1/p')
+                  target_ns=$(printf '%s' "$spec" | sed -n 's/.*"targetNamespace":"\([^"]*\)".*/\1/p')
+                  target_deploy=$(printf '%s' "$spec" | sed -n 's/.*"targetDeployment":"\([^"]*\)".*/\1/p')
+                  want=$(printf '%s' "$spec" | sed -n 's/.*"replicas":\([0-9][0-9]*\).*/\1/p')
+                  gen=$(printf '%s' "$flat" | sed -n 's/.*"generation":\([0-9][0-9]*\).*/\1/p')
+                  if [ -z "$target_ns" ] || [ -z "$target_deploy" ] || [ -z "$want" ]; then
+                    say "$name: incomplete ReleaseSpec spec"
+                    continue
+                  fi
+                  cur=""
+                  scale_out=$(call GET "/apis/apps/v1/namespaces/$target_ns/deployments/$target_deploy/scale")
+                  if [ "$(code_of "$scale_out")" = "200" ]; then
+                    spec_part=$(printf '%s' "$scale_out" | tr -d '\n' | sed -n 's/.*"spec":{\([^}]*\)}.*/\1/p')
+                    cur=$(printf '%s' "$spec_part" | sed -n 's/.*"replicas":\([0-9][0-9]*\).*/\1/p')
+                    cur=${cur:-0}
+                  fi
+                  patch="{\"apiVersion\":\"apps/v1\",\"kind\":\"Deployment\",\"metadata\":{\"name\":\"$target_deploy\",\"namespace\":\"$target_ns\"},\"spec\":{\"replicas\":$want}}"
+                  apply_out=$(call PATCH "/apis/apps/v1/namespaces/$target_ns/deployments/$target_deploy?fieldManager=wren-sync&force=true" \
+                    application/apply-patch+yaml "$patch")
+                  if [ "$(code_of "$apply_out")" != "200" ]; then
+                    say "$name: cannot sync $target_ns/$target_deploy (HTTP $(code_of "$apply_out")): $(why "$apply_out")"
+                    continue
+                  fi
+                  now=$(date -u +%FT%TZ)
+                  st="{\"status\":{\"phase\":\"Synced\",\"appliedReplicas\":$want,\"observedGeneration\":${gen:-1},\"lastSyncTime\":\"$now\"}}"
+                  st_out=$(call PATCH "$base/$name/status" application/merge-patch+json "$st")
+                  if [ "$(code_of "$st_out")" != "200" ]; then
+                    say "$name: synced $target_ns/$target_deploy to $want, but cannot write status (HTTP $(code_of "$st_out")): $(why "$st_out")"
+                    continue
+                  fi
+                  if [ -n "$cur" ] && [ "$cur" != "$want" ]; then
+                    say "$name: reconciled $target_ns/$target_deploy replicas $cur -> $want"
+                  else
+                    say "$name: $target_ns/$target_deploy in sync (replicas=$want)"
+                  fi
+                done
+                sleep 4
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

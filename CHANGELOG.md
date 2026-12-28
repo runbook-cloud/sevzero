@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Interactive debrief runner asks all five fixed questions before displaying the model answer and prompting `[y/N]` self-grading (`>= 4/5` to pass), refuses unrevealed/unpassed blind runs and unpassed sessions, prints `incident` further reading when present, appends `debrief` events to `runs.jsonl`, and is prompted by `sev check` when a scenario with `debrief.yaml` passes.
   - Excluded `debrief.yaml` from Docker build contexts alongside `solution.sh` (enforced in unit and container-hardening tests) and marked `internal/debrief/` and `scenarios/*/*/*/debrief.yaml` inert in `internal/scenario/affected` so debrief-only edits skip cluster validation.
   - Updated `internal/scorecard` and `cmd/sev/exam.go` so `sre` (`IsTrack: true`) marks a scenario `solid` only when a single blind session passes within the time limit with zero hints or reveal before passing and records a `>= 4/5` debrief on that same session; certification exam rules remain unchanged.
+- Advanced `kind` troubleshooting scenario `k8s/controllers/value-that-changes-back` (`sre/controllers`, `cka`, `ckad`, with blind `symptom`, declarative `checks.yaml`, and `debrief.yaml`): manual scaling on `phoenix-api` in namespace `ledger` reverts to 1 replica moments after being applied (bringing the catalog to 177 scenarios).
 
 ### Changed
 

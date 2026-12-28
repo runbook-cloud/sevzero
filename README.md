@@ -11,7 +11,7 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 ![sevzero demo](docs/assets/demo.gif)
 
-- **Catalog:** <!-- gen:scenario-counts -->**176 scenarios** across 30 topics (`74` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
+- **Catalog:** <!-- gen:scenario-counts -->**177 scenarios** across 31 topics (`75` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
 - **Quizzes:** <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
 - **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings, plus an original **`sre` practice track** for on-call and interview troubleshooting
 
@@ -65,8 +65,8 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 |---|---|---|---:|---:|---|---|
 | `kcna` | multiple-choice | 90m | 0 | 200 | 4/4 | Kubernetes and Cloud Native Associate |
 | `kcsa` | multiple-choice | 90m | 0 | 200 | 6/6 | Kubernetes and Cloud Native Security Associate |
-| `cka` | hands-on | 120m | 86 | 0 | 5/5 | Certified Kubernetes Administrator |
-| `ckad` | hands-on | 120m | 53 | 0 | 5/5 | Certified Kubernetes Application Developer |
+| `cka` | hands-on | 120m | 87 | 0 | 5/5 | Certified Kubernetes Administrator |
+| `ckad` | hands-on | 120m | 54 | 0 | 5/5 | Certified Kubernetes Application Developer |
 | `cks` | hands-on | 120m | 39 | 0 | 6/6 | Certified Kubernetes Security Specialist |
 | `ckne` | hands-on | 120m | 55 | 0 | 5/5 | Certified Kubernetes Network Engineer |
 | `lfcs` | hands-on | 120m | 41 | 0 | 5/5 | Linux Foundation Certified System Administrator |

@@ -1,0 +1,22 @@
+spec_version: 1
+model_answer: |
+  Two controllers in namespace wren were forcing Deployment phoenix-api
+  back to 1 replica: wren-sync reconciled stale ReleaseSpec/phoenix-api
+  (replicas: 1) via Server-Side Apply, and wren-guard enforced
+  ConfigMap wren-guard-policy (MAX_REPLICAS=1, LABEL_SELECTOR=tier=backend)
+  via /scale, matching both phoenix-sandbox and production phoenix-api.
+  Deployment managedFields exposed both managers on spec.replicas, wren
+  logs confirmed SSA syncs and /scale clamps, and ledger labels showed
+  both Deployments shared tier=backend while differing on profile.
+  Crashes, quotas, HPAs, and webhooks were ruled out since manual scaling
+  worked briefly before external API updates reverted it. Fix: narrow
+  LABEL_SELECTOR to profile=sandbox (keeping MAX_REPLICAS=1 on
+  phoenix-sandbox) and set ReleaseSpec/phoenix-api to 3 replicas.
+  Prevention: use explicit environment selectors, single-writer field
+  ownership, and alerts on Deployment generation churn.
+checklist:
+  root_cause: "Two controllers overwrote phoenix-api replicas to 1: wren-sync reconciled stale ReleaseSpec/phoenix-api (replicas: 1) via SSA, and wren-guard matched tier=backend (including phoenix-api) with MAX_REPLICAS=1 via /scale."
+  evidence: "Deployment managedFields showed wren-sync and wren-guard owning spec.replicas; wren controller logs showed SSA syncs and /scale clamps; ledger deployment labels showed both phoenix-api and phoenix-sandbox had tier=backend."
+  ruled_out: "Ruled out pod crashes, OOMKills, ResourceQuotas, HPAs, and admission webhooks because manual scaling succeeded briefly before being reverted by external API patches."
+  mitigation: "Narrowed wren-guard-policy LABEL_SELECTOR to profile=sandbox (preserving MAX_REPLICAS=1 on phoenix-sandbox) and patched ReleaseSpec/phoenix-api to spec.replicas: 3, keeping both controllers and collateral intact."
+  prevention: "Scope guard controllers with explicit environment selectors (profile=sandbox), document single-writer field ownership per workload, and alert on Deployment generation oscillation or repeated /scale clamps."

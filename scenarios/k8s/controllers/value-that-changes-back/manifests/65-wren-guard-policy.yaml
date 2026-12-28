@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wren-guard-policy
+  namespace: wren
+  annotations:
+    ledger.internal/description: "Enforces MAX_REPLICAS ceiling for sandbox Deployments in ledger; production workloads must not match LABEL_SELECTOR."
+data:
+  TARGET_NAMESPACE: "ledger"
+  LABEL_SELECTOR: "tier=backend"
+  MAX_REPLICAS: "1"

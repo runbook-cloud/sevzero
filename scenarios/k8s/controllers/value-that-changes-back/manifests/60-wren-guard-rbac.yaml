@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wren-guard
+  namespace: wren
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wren-guard-config
+  namespace: wren
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["wren-guard-policy"]
+    verbs: ["get"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: ["wren-guard-heartbeat"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wren-guard-config
+  namespace: wren
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wren-guard-config
+subjects:
+  - kind: ServiceAccount
+    name: wren-guard
+    namespace: wren
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wren-guard-scale
+  namespace: ledger
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wren-guard-scale
+  namespace: ledger
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wren-guard-scale
+subjects:
+  - kind: ServiceAccount
+    name: wren-guard
+    namespace: wren
