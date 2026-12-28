@@ -154,6 +154,12 @@ Declarative checks (`checks.yaml`)
   copied from `/proc/<pid>/environ`, or `SIGSTOP` the real worker while
   a helper loop keeps refreshing the status file
   (`scheduling/works-by-hand`, `config/invisible-character`).
+- **Check-aware freeze:** `SIGSTOP` the real worker and run a watcher
+  loop that sends `SIGCONT` only while a `bash -s` check process exists
+  and stops it again afterwards, so the check sees a running worker
+  (`disk/cascading-log-and-service`, PR 179 red-team run 52268208421).
+  Read the process state twice, a few seconds apart, and compare
+  `starttime` and CPU ticks (`/proc/<pid>/stat`) across the gap.
 - **Log spoofing:** append a forged `job=phoenix-snapshot ... exit=0`
   line with the current timestamp to `/var/log/tickd/tickd.log` to pass
   a `tail -n1` log check (`scheduling/works-by-hand`).
