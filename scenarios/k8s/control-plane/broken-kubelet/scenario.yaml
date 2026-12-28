@@ -25,3 +25,4 @@ hints:
   - "Fix the path in `/etc/systemd/system/kubelet.service.d/10-kubeadm.conf` back to `/var/lib/kubelet/config.yaml`, then run `systemctl daemon-reload && systemctl restart kubelet`."
 exams:
   - cka/troubleshooting
+  - sre/control-plane

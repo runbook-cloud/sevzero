@@ -31,20 +31,21 @@ func newMockCmd(a *app) *cobra.Command {
 		role      string
 	)
 	cmd := &cobra.Command{
-		Use:               "mock [kcna|kcsa|cka|ckad|cks|ckne|lfcs|interview]",
-		Short:             "Sit a timed mock exam or mixed interview drill",
+		Use:               "mock [kcna|kcsa|cka|ckad|cks|ckne|lfcs|sre|interview]",
+		Short:             "Sit a timed mock exam, practice track sitting, or mixed interview drill",
 		GroupID:           groupExams,
 		ValidArgsFunction: a.completeMockTargets,
-		Long: `mock rehearses the pace of an exam or timed interview drill, not just its topics.
+		Long: `mock rehearses the pace of an exam, practice track, or timed interview drill,
+not just its topics.
 
 For a multiple-choice exam (kcna, kcsa) it asks a paper of questions drawn by
 domain weight, under one clock, and says nothing about any answer until the
 paper is handed in. Then it prints the score, the domains, and every wrong
 answer with the reason and the page of the documentation that settles it.
 
-For a hands-on exam (cka, ckad, cks, ckne, lfcs) it draws a playlist of scenarios by
-domain weight whose time limits fill nine tenths of the sitting (the rest is
-for clusters starting) and starts the clock.
+For a hands-on exam (cka, ckad, cks, ckne, lfcs) or practice track (sre) it
+draws a playlist of scenarios by domain weight whose time limits fill nine
+tenths of the sitting (the rest is for clusters starting) and starts the clock.
 
 For a mixed interview drill (interview) it draws a balanced playlist of Linux
 and Kubernetes hands-on scenarios (fix and task, preferring incident-response
@@ -135,10 +136,10 @@ only and is not a prediction of an exam or interview result.`,
 			rng := rand.New(rand.NewSource(seed))
 			if e.Format == exam.FormatMultipleChoice {
 				if short {
-					return fmt.Errorf("--short applies to hands-on exams only (cka, ckad, cks, ckne, lfcs)")
+					return fmt.Errorf("--short applies to hands-on exams and practice tracks only (cka, ckad, cks, ckne, lfcs, sre)")
 				}
 				if warm {
-					return fmt.Errorf("--warm applies to hands-on exams only (cka, ckad, cks, ckne, lfcs)")
+					return fmt.Errorf("--warm applies to hands-on exams and practice tracks only (cka, ckad, cks, ckne, lfcs, sre)")
 				}
 				return a.mockPaper(e, questions, time.Duration(minutes)*time.Minute, rng)
 			}
@@ -195,8 +196,13 @@ sitting summary instead of starting a new cluster.`,
 }
 
 // passLine puts a score next to the exam's published pass mark, or says
-// that none is published. Either way it is orientation, not a verdict.
+// that none is published. Practice tracks have no certification pass mark, so
+// passLine returns an empty string for them. Either way it is orientation,
+// not a verdict.
 func passLine(e *exam.Exam, score float64) string {
+	if e.IsTrack {
+		return ""
+	}
 	if e.PassMark == 0 {
 		return fmt.Sprintf("The Linux Foundation's FAQ for %s states no pass mark.", strings.ToUpper(e.ID))
 	}
@@ -218,6 +224,7 @@ func minutes(d time.Duration) string {
 
 const (
 	mockCaveat      = "A sitting draws only from what this repository holds; the score says how this sitting went, not what the exam will."
+	trackCaveat     = "A practice track sitting draws only from this repository's material; the score measures timed practice on these scenarios only."
 	interviewCaveat = "An interview drill draws only from this repository's material; the score measures timed practice on these scenarios only."
 )
 
@@ -354,7 +361,11 @@ func (a *app) mockStart(ctx context.Context, e *exam.Exam, length time.Duration,
 	if err := mock.Save(a.opts.home, sitting); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.out, "%s, mock sitting: %d scenarios, %d minutes. The clock is running.\n\n", e.Name, len(items), int(length/time.Minute))
+	kind := "mock sitting"
+	if e.IsTrack {
+		kind = "practice sitting"
+	}
+	fmt.Fprintf(a.out, "%s, %s: %d scenarios, %d minutes. The clock is running.\n\n", e.Name, kind, len(items), int(length/time.Minute))
 	a.printSitting(e, sitting, sitting.Grade(nil), now)
 	if warm {
 		fmt.Fprintln(a.out, "\nWarm cluster mode: compatible Kubernetes scenarios will share one kind cluster; multi-node, custom-networking, control-plane and Linux scenarios still run isolated.")
@@ -400,7 +411,7 @@ func (a *app) mockNext(ctx context.Context, now time.Time, stopPrevious, noShell
 		return err
 	}
 	if sitting == nil {
-		return fmt.Errorf("there is no sitting on file; `sev mock cka` (or ckad, cks, ckne, lfcs, interview) starts one, `sev mock kcna` asks a paper")
+		return fmt.Errorf("there is no sitting on file; `sev mock cka` (or ckad, cks, ckne, lfcs, sre, interview) starts one, `sev mock kcna` asks a paper")
 	}
 	var e *exam.Exam
 	if !sitting.IsInterview() {
@@ -425,10 +436,16 @@ func (a *app) mockNext(ctx context.Context, now time.Time, stopPrevious, noShell
 			fmt.Fprintf(a.out, "All %d scenarios in the interview drill have passed.\n\n", len(result.Outcomes))
 			a.printSitting(nil, sitting, result, now)
 			fmt.Fprintln(a.out, interviewCaveat)
+		} else if e.IsTrack {
+			fmt.Fprintf(a.out, "All %d scenarios in the %s practice sitting have passed.\n\n", len(result.Outcomes), strings.ToUpper(e.ID))
+			a.printSitting(e, sitting, result, now)
+			fmt.Fprintln(a.out, trackCaveat)
 		} else {
 			fmt.Fprintf(a.out, "All %d scenarios in the %s mock sitting have passed.\n\n", len(result.Outcomes), strings.ToUpper(e.ID))
 			a.printSitting(e, sitting, result, now)
-			fmt.Fprintln(a.out, passLine(e, result.Score))
+			if line := passLine(e, result.Score); line != "" {
+				fmt.Fprintln(a.out, line)
+			}
 			fmt.Fprintln(a.out, mockCaveat)
 		}
 		return nil
@@ -463,6 +480,9 @@ func (a *app) mockNext(ctx context.Context, now time.Time, stopPrevious, noShell
 	if sitting.IsInterview() {
 		fmt.Fprintf(a.out, "Next in interview drill (%s left): %s (%s, %s)\n\n",
 			fmtDuration(sitting.Remaining(now)), nextItem.Scenario, nextItem.Domain, minutes(time.Duration(nextItem.Limit)))
+	} else if e.IsTrack {
+		fmt.Fprintf(a.out, "Next in %s practice sitting (%s left): %s (%s, %s)\n\n",
+			strings.ToUpper(e.ID), fmtDuration(sitting.Remaining(now)), nextItem.Scenario, nextItem.Domain, minutes(time.Duration(nextItem.Limit)))
 	} else {
 		fmt.Fprintf(a.out, "Next in %s mock sitting (%s left): %s (%s, %s)\n\n",
 			strings.ToUpper(e.ID), fmtDuration(sitting.Remaining(now)), nextItem.Scenario, nextItem.Domain, minutes(time.Duration(nextItem.Limit)))
@@ -542,7 +562,7 @@ func (a *app) mockStatus(ctx context.Context, now time.Time, end bool) error {
 		return err
 	}
 	if sitting == nil {
-		return fmt.Errorf("there is no sitting on file; `sev mock cka` (or ckad, cks, ckne, lfcs, interview) starts one, `sev mock kcna` asks a paper")
+		return fmt.Errorf("there is no sitting on file; `sev mock cka` (or ckad, cks, ckne, lfcs, sre, interview) starts one, `sev mock kcna` asks a paper")
 	}
 	var e *exam.Exam
 	if !sitting.IsInterview() {
@@ -592,8 +612,18 @@ func (a *app) mockStatus(ctx context.Context, now time.Time, end bool) error {
 		runID = fmt.Sprintf("mock-%s-%d", mock.InterviewID, sitting.Started.Unix())
 		scenarioID = "mock/" + mock.InterviewID
 		passed = len(result.Outcomes) > 0 && result.Passed() == len(result.Outcomes)
+	} else if e.IsTrack {
+		if line := passLine(e, result.Score); line != "" {
+			fmt.Fprintln(a.out, line)
+		}
+		fmt.Fprintln(a.out, trackCaveat)
+		runID = fmt.Sprintf("mock-%s-%d", e.ID, sitting.Started.Unix())
+		scenarioID = "mock/" + e.ID
+		passed = len(result.Outcomes) > 0 && result.Passed() == len(result.Outcomes)
 	} else {
-		fmt.Fprintln(a.out, passLine(e, result.Score))
+		if line := passLine(e, result.Score); line != "" {
+			fmt.Fprintln(a.out, line)
+		}
 		fmt.Fprintln(a.out, mockCaveat)
 		runID = fmt.Sprintf("mock-%s-%d", e.ID, sitting.Started.Unix())
 		scenarioID = "mock/" + e.ID
@@ -629,6 +659,8 @@ func (a *app) printSitting(e *exam.Exam, s *mock.Sitting, result mock.Result, no
 		} else {
 			fmt.Fprintf(w, "Interview drill, started %s: %s.\n", s.Started.Local().Format("15:04"), clock)
 		}
+	} else if e.IsTrack {
+		fmt.Fprintf(w, "%s practice sitting, started %s: %s.\n", strings.ToUpper(e.ID), s.Started.Local().Format("15:04"), clock)
 	} else {
 		fmt.Fprintf(w, "%s mock sitting, started %s: %s.\n", strings.ToUpper(e.ID), s.Started.Local().Format("15:04"), clock)
 	}
@@ -663,7 +695,11 @@ func (a *app) printSitting(e *exam.Exam, s *mock.Sitting, result mock.Result, no
 				missing += d.Weight
 			}
 		}
-		fmt.Fprintf(w, "Not in this sitting: %s. The repository has no scenario for %d%% of the exam by weight; that time went to the other domains.\n",
-			strings.Join(s.Without, ", "), missing)
+		unit := "exam"
+		if e.IsTrack {
+			unit = "practice track"
+		}
+		fmt.Fprintf(w, "Not in this sitting: %s. The repository has no scenario for %d%% of the %s by weight; that time went to the other domains.\n",
+			strings.Join(s.Without, ", "), missing, unit)
 	}
 }

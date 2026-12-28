@@ -30,14 +30,15 @@ kubeconfig.
   behavior; document approximations honestly with `fidelity` / `fidelity_note`
   and `docs/fidelity.md`.
 - **Not an official exam simulator or score predictor:** readiness and mock
-  scores measure practice on this repository's material only.
+  scores across certification exams and practice tracks measure practice on
+  this repository's material only.
 
 The project is organized around four core pillars:
 
 1. **Hands-on Linux & Kubernetes troubleshooting** (`fix`, `task`, `ctf`, and `guided` scenarios).
 2. **CNCF Kubestronaut exams** (`KCNA`, `KCSA`, `CKA`, `CKAD`, `CKS`, `CKNE`).
 3. **Linux Foundation LFCS** — LFCS exam registry and Linux scenarios (Docker-compatible domains first; `systemd`, LVM, and kernel topics via the `v1.0.0` VM runtime).
-4. **SRE / DevOps / Platform interview prep** — timed mixed drills and `sev review` transcript post-mortems.
+4. **SRE / DevOps / Platform interview prep** — the non-certification `sre` practice track, timed mixed drills (`sev mock`), run analytics (`sev history`), and `sev review` transcript post-mortems, with planned blind-mode troubleshooting, post-pass debriefs, `sev incident` response workflows, and `sev explain` recall drills.
 
 Read these before touching scenarios:
 
@@ -60,7 +61,7 @@ internal/policy/         the security baseline; every default has a test
 internal/grader/         declarative Go scenario grader (optional checks.yaml)
 internal/runtime/        docker (linux), kind (k8s), and vm (Lima) runtimes
 internal/scenario/       scenario.yaml loader; validate/ runs the loop
-internal/exam/           the six exams: domains, weights, competencies
+internal/exam/           certification exams (Kubestronaut, LFCS) and practice tracks (sre): domains, weights, competencies
 internal/quiz/           question bank loader and the ask loop
 internal/scorecard/      readiness per exam from runs.jsonl
 internal/mock/           timed sittings: a paper or a playlist drawn by domain weight
@@ -135,9 +136,13 @@ needs Docker; k8s scenarios also need kind and kubectl.
   process the trainee did not start (`strace -p` fails under Yama).
 - Before declaring a scenario done, start a session and try the
   shortcuts in the skills' `references/shortcuts.md`; each must FAIL.
-- Exam tags (`exams:` in `scenario.yaml`) and quiz questions follow the
-  curricula in `internal/exam`, which are transcribed from
-  github.com/cncf/curriculum; never tag from memory of an older syllabus.
+- Certification exam tags (`exams:` in `scenario.yaml`) and quiz questions
+  follow the curricula in `internal/exam`, which are transcribed from
+  github.com/cncf/curriculum and the LFCS blueprint; never tag from memory
+  of an older syllabus. The `sre` practice track (`IsTrack: true`) is an
+  original non-certification curriculum with no pass mark; keep it separate
+  from certification counts, pass-mark caveats, and zero-arg `sev next`,
+  and apply the same practice-only readiness disclaimer.
   A quiz question has exactly one right option and an `explanation` that
   the `reference` page supports in its own words; check the page before
   writing the question, not after. Questions are original, like scenarios.
@@ -284,10 +289,12 @@ needs Docker; k8s scenarios also need kind and kubectl.
   produces (`process/batch-at-full-priority`).
 - All code, scenarios, tests, and helper scripts use **Go and Bash only**; do not introduce other programming languages.
 - `sev exam` readiness and a `sev mock` score are statements about
-  practice on this repository's material, never a promise about an exam
-  result; keep the wording that way in output and docs. Pass marks in
-  `internal/exam` follow the Linux Foundation's FAQ pages, are printed for
-  orientation only, and stay 0 where the FAQ states none (CKNE).
+  practice on this repository's material, never a promise about an exam or
+  interview result; keep the wording that way in output and docs. Pass marks
+  in `internal/exam` follow the Linux Foundation's FAQ pages, are printed
+  for orientation only, and stay 0 where the FAQ states none (CKNE) or for
+  non-certification practice tracks (`sre`, which omit certification
+  pass-mark lines).
 - A check that runs `git` in a repository the trainee works in treats
   the repository's config, index and refs as trainee-written: it clears
   the global and system config, ignores replace refs, forces

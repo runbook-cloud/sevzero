@@ -34,6 +34,8 @@ exams:
   - cka/cluster-architecture-installation-and-configuration
   - ckad/application-observability-and-maintenance
   - cks/cluster-hardening
+  - sre/control-plane
+  - sre/incident-response
 fidelity: approximated
 fidelity_note: "Single-node kind reproduces API Priority and Fairness throttling and uncached LIST storms at small scale rather than multi-thousand-node fleet saturation."
 incident:

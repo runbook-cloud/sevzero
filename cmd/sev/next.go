@@ -24,24 +24,28 @@ func newNextCmd(a *app) *cobra.Command {
 		noShell bool
 	)
 	cmd := &cobra.Command{
-		Use:               "next [kcna|kcsa|cka|ckad|cks|ckne|lfcs]",
-		Short:             "Pick the single highest-impact next scenario or quiz domain for an exam",
+		Use:               "next [kcna|kcsa|cka|ckad|cks|ckne|lfcs|sre]",
+		Short:             "Pick the single highest-impact next scenario or quiz domain for an exam or practice track",
 		GroupID:           groupExams,
 		ValidArgsFunction: a.completeExams,
 		Long: `next reads your run history and recommends the single next practice item for
-the chosen exam, targeting the domain with the largest weighted readiness gap.
+the chosen exam or practice track, targeting the domain with the largest
+weighted readiness gap.
 
-When called with no exam argument, next evaluates all hands-on exams (cka,
-ckad, cks, ckne, lfcs) and picks the exam with the lowest readiness score.
+When called with no argument, next evaluates all hands-on certification exams
+(cka, ckad, cks, ckne, lfcs) and picks the exam with the lowest readiness
+score. Pass sre explicitly to target the SRE practice track.
 
-For hands-on exams (cka, ckad, cks, ckne, lfcs), untried scenarios come before
-tried (failed, hinted, or overtime) scenarios, progressing from beginner to
-advanced. Pass --start to launch the recommended scenario immediately.
+For hands-on exams and practice tracks (cka, ckad, cks, ckne, lfcs, sre),
+untried scenarios come before tried (failed, hinted, or overtime) scenarios,
+progressing from beginner to advanced. Pass --start to launch the recommended
+scenario immediately.
 
 For multiple-choice exams (kcna, kcsa), next recommends the weakest domain and
 prints the corresponding sev quiz command.`,
 		Example: `  sev next
   sev next cka
+  sev next sre
   sev next lfcs --short --start
   sev next cks --level intermediate --json
   sev next kcna`,
@@ -153,8 +157,10 @@ prints the corresponding sev quiz command.`,
 	return cmd
 }
 
-// recommendAcrossHandsOn evaluates every hands-on exam in canonical order and
-// returns the recommendation from the exam with the lowest readiness score.
+// recommendAcrossHandsOn evaluates every hands-on certification exam in
+// canonical order and returns the recommendation from the exam with the lowest
+// readiness score. Practice tracks (such as sre) are skipped unless requested
+// explicitly with `sev next sre`.
 func recommendAcrossHandsOn(specs []*scenario.Spec, records []session.Record, opts scorecard.NextOptions) (*exam.Exam, scorecard.Recommendation, bool) {
 	var (
 		bestExam  *exam.Exam
@@ -162,9 +168,8 @@ func recommendAcrossHandsOn(specs []*scenario.Spec, records []session.Record, op
 		bestReady float64
 		found     bool
 	)
-	for _, id := range exam.IDs() {
-		e, ok := exam.Lookup(id)
-		if !ok || e.Format == exam.FormatMultipleChoice {
+	for _, e := range exam.Certifications() {
+		if e.Format == exam.FormatMultipleChoice {
 			continue
 		}
 		card := scorecard.Build(e, specs, nil, records)

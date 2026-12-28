@@ -6,9 +6,34 @@ import (
 )
 
 func TestExamsWithWeightsThatSumTo100(t *testing.T) {
-	want := []string{"kcna", "kcsa", "cka", "ckad", "cks", "ckne", "lfcs"}
+	want := []string{"kcna", "kcsa", "cka", "ckad", "cks", "ckne", "lfcs", "sre"}
 	if got := strings.Join(IDs(), " "); got != strings.Join(want, " ") {
 		t.Fatalf("exams = %s, want %s", got, strings.Join(want, " "))
+	}
+	wantCerts := []string{"kcna", "kcsa", "cka", "ckad", "cks", "ckne", "lfcs"}
+	var gotCerts []string
+	for _, e := range Certifications() {
+		if e.IsTrack {
+			t.Errorf("Certifications() returned practice track %s", e.ID)
+		}
+		gotCerts = append(gotCerts, e.ID)
+	}
+	if strings.Join(gotCerts, " ") != strings.Join(wantCerts, " ") {
+		t.Fatalf("Certifications() = %s, want %s", strings.Join(gotCerts, " "), strings.Join(wantCerts, " "))
+	}
+	wantTracks := []string{"sre"}
+	var gotTracks []string
+	for _, e := range Tracks() {
+		if !e.IsTrack {
+			t.Errorf("Tracks() returned certification %s", e.ID)
+		}
+		if e.PassMark != 0 {
+			t.Errorf("practice track %s has PassMark %d, want 0", e.ID, e.PassMark)
+		}
+		gotTracks = append(gotTracks, e.ID)
+	}
+	if strings.Join(gotTracks, " ") != strings.Join(wantTracks, " ") {
+		t.Fatalf("Tracks() = %s, want %s", strings.Join(gotTracks, " "), strings.Join(wantTracks, " "))
 	}
 	for _, e := range All() {
 		sum := 0
@@ -85,11 +110,19 @@ func TestSplitRef(t *testing.T) {
 	if e.ID != "lfcs" || d.Weight != 25 {
 		t.Fatalf("got %s %d", e.ID, d.Weight)
 	}
+	e, d, err = SplitRef("sre/linux-troubleshooting")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.ID != "sre" || !e.IsTrack || d.Weight != 20 {
+		t.Fatalf("got %s (track=%v) %d", e.ID, e.IsTrack, d.Weight)
+	}
 	for ref, want := range map[string]string{
 		"CKNE/observability": "must look like",
 		"rhcsa/storage":      "unknown exam",
 		"cka/observability":  "has no domain",
 		"lfcs/observability": "has no domain",
+		"sre/storage":        "has no domain",
 		"cka":                "must look like",
 	} {
 		if _, _, err := SplitRef(ref); err == nil || !strings.Contains(err.Error(), want) {

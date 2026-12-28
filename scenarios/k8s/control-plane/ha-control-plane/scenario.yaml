@@ -28,3 +28,4 @@ hints:
   - "Change `--kubeconfig=/etc/kubernetes/controller-manager.config` back to `--kubeconfig=/etc/kubernetes/controller-manager.conf` in `/etc/kubernetes/manifests/kube-controller-manager.yaml` and wait for kubelet to restart the static pod."
 exams:
   - cka/cluster-architecture-installation-and-configuration
+  - sre/control-plane

@@ -36,3 +36,4 @@ hints:
   - "Delete the Schedule itself with kubectl; its StressChaos children are owned by it and go with it. Pausing it, deleting only a child, or raising phoenix-api's limit leaves the game day armed, and Chaos Mesh in chaos-mesh stays exactly as it is."
 exams:
   - cka/troubleshooting
+  - sre/linux-troubleshooting

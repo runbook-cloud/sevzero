@@ -31,3 +31,4 @@ hints:
 exams:
   - ckne/observability
   - cks/monitoring-logging-and-runtime-security
+  - sre/observability

@@ -35,5 +35,6 @@ exams:
   - ckne/network-security-and-policy
   - cka/troubleshooting
   - cka/servicing-and-networking
+  - sre/networking
 fidelity: simulated
 fidelity_note: "External partner FQDNs (api.partner.internal, vault.partner.internal) resolve via CoreDNS to RFC 5737 addresses routed on the node to wren-partner."

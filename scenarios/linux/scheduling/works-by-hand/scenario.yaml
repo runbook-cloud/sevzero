@@ -21,3 +21,4 @@ hints:
 privileges: []
 exams:
   - lfcs/operations-deployment
+  - sre/linux-troubleshooting

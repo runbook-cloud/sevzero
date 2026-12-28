@@ -118,6 +118,18 @@ func TestOutsideCheckoutErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("quiz sre reports hands-on practice track", func(t *testing.T) {
+		a, _ := newTestAppWithMissingAssets(t)
+		cmd := newQuizCmd(a)
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		cmd.SetArgs([]string{"sre"})
+		err := cmd.Execute()
+		if err == nil || !strings.Contains(err.Error(), "hands-on practice track") || !strings.Contains(err.Error(), "sev list --exam sre") {
+			t.Fatalf("quiz sre err = %v, want hands-on practice track error", err)
+		}
+	})
+
 	t.Run("mock cka missing scenarios does not blame sitting length", func(t *testing.T) {
 		a, _ := newTestAppWithMissingAssets(t)
 		err := runMockCmd(a, "cka")
@@ -266,7 +278,7 @@ func TestShellCompletions(t *testing.T) {
 
 	t.Run("exam completion", func(t *testing.T) {
 		got := runComplete("exam", "")
-		for _, id := range []string{"kcna", "kcsa", "cka", "ckad", "cks", "ckne", "lfcs"} {
+		for _, id := range []string{"kcna", "kcsa", "cka", "ckad", "cks", "ckne", "lfcs", "sre"} {
 			if !strings.Contains(got, id+"\t") {
 				t.Errorf("exam completion missing %s: %q", id, got)
 			}
@@ -278,8 +290,8 @@ func TestShellCompletions(t *testing.T) {
 		if !strings.Contains(got, "kcna\t") || !strings.Contains(got, "kcsa\t") {
 			t.Errorf("quiz completion missing kcna/kcsa: %q", got)
 		}
-		if strings.Contains(got, "cka\t") {
-			t.Errorf("quiz completion should not suggest hands-on exam cka: %q", got)
+		if strings.Contains(got, "cka\t") || strings.Contains(got, "sre\t") {
+			t.Errorf("quiz completion should not suggest hands-on exams or practice tracks: %q", got)
 		}
 	})
 
@@ -290,11 +302,15 @@ func TestShellCompletions(t *testing.T) {
 				t.Errorf("mock completion missing %s: %q", id, got)
 			}
 		}
+		gotSre := runComplete("mock", "sr")
+		if !strings.Contains(gotSre, "sre\t") {
+			t.Errorf("mock completion missing sre: %q", gotSre)
+		}
 	})
 
 	t.Run("list --exam flag completion", func(t *testing.T) {
 		got := runComplete("list", "--exam", "")
-		if !strings.Contains(got, "cka\t") || !strings.Contains(got, "kcna\t") {
+		if !strings.Contains(got, "cka\t") || !strings.Contains(got, "kcna\t") || !strings.Contains(got, "sre\t") {
 			t.Errorf("list --exam completion = %q", got)
 		}
 	})

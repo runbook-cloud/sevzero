@@ -28,3 +28,4 @@ hints:
   - "In /etc/kubernetes/manifests/kube-scheduler.yaml the flag --kubeconfig names scheduler.config. The file is scheduler.conf, as the two flags above it say. Correct it, save, and give the kubelet half a minute."
 exams:
   - cka/troubleshooting
+  - sre/control-plane

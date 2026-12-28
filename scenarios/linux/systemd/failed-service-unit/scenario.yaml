@@ -36,3 +36,4 @@ hints:
   - "Run `systemctl daemon-reload && systemctl enable --now phoenix-worker.service`, then verify `systemctl is-active phoenix-worker.service` and `cat /var/lib/ledger/status/worker.status`."
 exams:
   - lfcs/operations-deployment
+  - sre/linux-troubleshooting

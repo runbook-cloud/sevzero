@@ -21,3 +21,4 @@ hints:
 privileges: [root]
 exams:
   - lfcs/networking
+  - sre/networking

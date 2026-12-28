@@ -24,3 +24,4 @@ hints:
 exams:
   - cka/troubleshooting
   - cka/workloads-and-scheduling
+  - sre/scale-and-batch

@@ -25,3 +25,4 @@ privileges: []
 exams:
   - lfcs/essential-commands
   - lfcs/networking
+  - sre/networking

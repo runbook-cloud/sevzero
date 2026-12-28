@@ -33,3 +33,4 @@ hints:
 privileges: []
 exams:
   - lfcs/networking
+  - sre/networking

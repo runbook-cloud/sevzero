@@ -32,3 +32,4 @@ hints:
   - "Edit ConfigMap kube-proxy in place so mode is iptables and clusterCIDR is 10.244.0.0/16, then run kubectl -n kube-system rollout restart ds/kube-proxy and wait for rollout status."
 exams:
   - ckne/service-networking-and-dns
+  - sre/networking

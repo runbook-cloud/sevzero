@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Non-certification `sre` practice track (`internal/exam`: `IsTrack`, `Certifications()`, `Tracks()`, 8 weighted domains summing to 100 under `Revision: sevzero-sre-v1`) kept strictly separate from CNCF Kubestronaut and LFCS certification tables, pass-mark lines, zero-argument `sev next`, and unfiltered `sev history` weakest-domain summaries.
+- CLI and schema support for `sre` across `sev exam [sre]`, `sev list --exam sre`, `sev next sre`, `sev mock sre`, `sev history --exam sre`, shell completions, `spec/scenario.schema.json`, `spec/scenario-format.md`, and `hack/tools/docsgen` (`<!-- gen:track-counts -->`).
+- Tagged 46 existing hands-on `fix` scenarios across all eight `sre` domains (preserving all existing certification tags within the 6-tag limit) and added the `sre` practice-track coverage section to `docs/exam-coverage.md`.
+
 ### Changed
 
 - Updated `.github/workflows/auto-merge.yml` to mint a scoped GitHub App token and enqueue approved, CI-green same-repo PRs into the merge queue on review submission, on a 10-minute schedule, or via manual dispatch.

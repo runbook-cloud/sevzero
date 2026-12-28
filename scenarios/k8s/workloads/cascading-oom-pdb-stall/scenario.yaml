@@ -29,3 +29,5 @@ exams:
   - cka/workloads-and-scheduling
   - cka/troubleshooting
   - ckad/application-deployment
+  - sre/delivery
+  - sre/incident-response

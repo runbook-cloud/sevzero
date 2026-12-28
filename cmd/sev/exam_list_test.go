@@ -18,7 +18,7 @@ func TestExamCommand(t *testing.T) {
 	homeDir := t.TempDir()
 
 	writeTestScenario(t, scenariosDir, "k8s/rbac/forbidden-settings", "15m", []string{"cka/troubleshooting"}, false)
-	writeTestScenario(t, scenariosDir, "k8s/workloads/stuck-rollout", "15m", []string{"cka/workloads-and-scheduling"}, false)
+	writeTestScenario(t, scenariosDir, "k8s/workloads/stuck-rollout", "15m", []string{"cka/workloads-and-scheduling", "sre/delivery"}, false)
 	writeTwoQuestionBank(t, quizzesDir, "kcna")
 
 	st := session.NewStore(homeDir)
@@ -67,14 +67,43 @@ func TestExamCommand(t *testing.T) {
 		return out.String(), err
 	}
 
-	t.Run("overview table lists all exams", func(t *testing.T) {
+	t.Run("overview table lists certifications and separate practice tracks", func(t *testing.T) {
 		got, err := runExam(t, scenariosDir, quizzesDir)
 		if err != nil {
 			t.Fatalf("exam err = %v", err)
 		}
-		for _, want := range []string{"EXAM", "kcna", "cka", "lfcs", "READINESS"} {
+		for _, want := range []string{"EXAM", "kcna", "cka", "lfcs", "READINESS", "Practice tracks:", "TRACK", "sre"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("exam output missing %q:\n%s", want, got)
+			}
+		}
+		certIdx := strings.Index(got, "lfcs")
+		trackHeaderIdx := strings.Index(got, "Practice tracks:")
+		sreIdx := strings.Index(got, "sre")
+		if certIdx <= 0 || trackHeaderIdx <= certIdx || sreIdx <= trackHeaderIdx {
+			t.Errorf("expected sre under Practice tracks: after certifications:\n%s", got)
+		}
+	})
+
+	t.Run("sre practice track scorecard uses practice track wording", func(t *testing.T) {
+		got, err := runExam(t, scenariosDir, quizzesDir, "sre")
+		if err != nil {
+			t.Fatalf("exam sre err = %v", err)
+		}
+		for _, want := range []string{
+			"practice track sevzero-sre-v1",
+			"of the practice track by weight",
+			"no practice material yet",
+			"Domains with no practice material yet contribute 0% until scenarios are added.",
+			"Next: `sev list --exam sre`",
+		} {
+			if !strings.Contains(got, want) {
+				t.Errorf("exam sre output missing %q:\n%s", want, got)
+			}
+		}
+		for _, forbidden := range []string{"curriculum ", "of the exam by weight"} {
+			if strings.Contains(got, forbidden) {
+				t.Errorf("exam sre output must not contain %q:\n%s", forbidden, got)
 			}
 		}
 	})
