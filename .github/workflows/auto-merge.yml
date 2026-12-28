@@ -3,38 +3,237 @@ name: auto-merge
 on:
   pull_request_review:
     types: [submitted]
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  enable-auto-merge:
-    name: Enable auto-merge on maintainer approval
+  enqueue-approved:
+    name: Enqueue approved PRs into merge queue
     if: >-
-      github.event.review.state == 'approved' &&
-      !github.event.pull_request.draft &&
-      github.event.pull_request.base.ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
+      github.event_name != 'pull_request_review' ||
+      (
+        github.event.review.state == 'approved' &&
+        !github.event.pull_request.draft &&
+        github.event.pull_request.base.ref == 'main' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: auto-merge-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
-    permissions:
-      contents: write
-      pull-requests: write
+      group: auto-merge
+      cancel-in-progress: false
+    permissions: {}
     steps:
-      - name: Enable auto-merge
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTO_MERGE_APP_PRIVATE_KEY }}
+
+      - name: Enqueue approved PRs into merge queue
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          gh pr merge --auto --squash "$PR_NUMBER"
-          pr_id=$(gh pr view "$PR_NUMBER" --json id --jq .id) || pr_id=""
-          state=$(gh pr view "$PR_NUMBER" --json mergeStateStatus --jq .mergeStateStatus) || state=""
-          if [ "$state" = "CLEAN" ] && [ -n "$pr_id" ]; then
-            # shellcheck disable=SC2016
-            gh api graphql -f query='mutation($id:ID!){enqueuePullRequest(input:{pullRequestId:$id}){mergeQueueEntry{state}}}' -f id="$pr_id" || true
+
+          owner="${GH_REPO%%/*}"
+          repo="${GH_REPO#*/}"
+
+          query=$(cat <<'EOF'
+          query($owner: String!, $repo: String!, $endCursor: String) {
+            repository(owner: $owner, name: $repo) {
+              pullRequests(
+                states: [OPEN]
+                baseRefName: "main"
+                first: 50
+                after: $endCursor
+                orderBy: { field: CREATED_AT, direction: ASC }
+              ) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+                nodes {
+                  id
+                  number
+                  isDraft
+                  headRefOid
+                  mergeStateStatus
+                  isInMergeQueue
+                  reviewDecision
+                  headRepository {
+                    nameWithOwner
+                  }
+                  labels(first: 20) {
+                    nodes {
+                      name
+                    }
+                  }
+                  reviewThreads(first: 100) {
+                    threadPageInfo: pageInfo {
+                      hasNextPage
+                    }
+                    nodes {
+                      isResolved
+                    }
+                  }
+                  latestOpinionatedReviews(first: 100) {
+                    nodes {
+                      state
+                    }
+                  }
+                  reviews(last: 100) {
+                    nodes {
+                      state
+                      commit {
+                        oid
+                      }
+                      author {
+                        login
+                      }
+                      body
+                    }
+                  }
+                }
+              }
+            }
+          }
+          EOF
+          )
+
+          enqueue_mutation=$(cat <<'EOF'
+          mutation($id: ID!, $headOid: GitObjectID!) {
+            enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $headOid }) {
+              mergeQueueEntry {
+                state
+                position
+              }
+            }
+          }
+          EOF
+          )
+
+          prs_json=$(gh api graphql --paginate -f query="$query" -f owner="$owner" -f repo="$repo" \
+            | jq -s '[.[].data.repository.pullRequests.nodes[]? | select(. != null)] | sort_by(.number)')
+
+          pr_count=$(printf '%s' "$prs_json" | jq 'length')
+          if [ "$pr_count" -eq 0 ]; then
+            echo "auto-merge: no open PRs targeting main"
+            exit 0
           fi
+
+          while IFS= read -r pr_json; do
+            [ -n "$pr_json" ] || continue
+
+            pr_id=$(printf '%s' "$pr_json" | jq -r '.id // empty')
+            pr_num=$(printf '%s' "$pr_json" | jq -r '.number // empty')
+            is_draft=$(printf '%s' "$pr_json" | jq -r '.isDraft')
+            head_sha=$(printf '%s' "$pr_json" | jq -r '.headRefOid // empty')
+            head_repo=$(printf '%s' "$pr_json" | jq -r '.headRepository.nameWithOwner // empty')
+            in_queue=$(printf '%s' "$pr_json" | jq -r '.isInMergeQueue')
+            review_decision=$(printf '%s' "$pr_json" | jq -r '.reviewDecision // empty')
+            merge_state=$(printf '%s' "$pr_json" | jq -r '.mergeStateStatus // empty')
+
+            if [ "$is_draft" = "true" ] || [ "$head_repo" != "$GH_REPO" ]; then
+              continue
+            fi
+
+            if ! [[ "$pr_num" =~ ^[0-9]+$ ]] || ! [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || [ -z "$pr_id" ]; then
+              echo "auto-merge: skipping PR with unexpected metadata (number=$pr_num)"
+              continue
+            fi
+
+            if [ "$in_queue" = "true" ]; then
+              echo "auto-merge: PR #$pr_num already in merge queue; skipping"
+              continue
+            fi
+
+            has_changes_requested=$(printf '%s' "$pr_json" | jq 'any(.latestOpinionatedReviews.nodes[]?; .state == "CHANGES_REQUESTED")')
+            if [ "$review_decision" != "APPROVED" ] || [ "$has_changes_requested" = "true" ]; then
+              echo "auto-merge: skipping PR #$pr_num (reviewDecision=$review_decision, changesRequested=$has_changes_requested)"
+              continue
+            fi
+
+            if [ "$merge_state" = "DIRTY" ] || [ "$merge_state" = "DRAFT" ] || [ "$merge_state" = "UNKNOWN" ]; then
+              echo "auto-merge: skipping PR #$pr_num (mergeStateStatus=$merge_state)"
+              continue
+            fi
+
+            blocked_label=$(printf '%s' "$pr_json" | jq -r '
+              [.labels.nodes[]?.name // empty | ascii_downcase
+               | select(. == "wip" or . == "factory:escape" or . == "do-not-merge" or . == "do-not-ready")]
+              | first // empty')
+            if [ -n "$blocked_label" ]; then
+              echo "auto-merge: skipping PR #$pr_num due to label $blocked_label"
+              continue
+            fi
+
+            threads_truncated=$(printf '%s' "$pr_json" | jq -r '.reviewThreads.threadPageInfo.hasNextPage')
+            unresolved_threads=$(printf '%s' "$pr_json" | jq '[.reviewThreads.nodes[]? | select(.isResolved == false)] | length')
+            if [ "$threads_truncated" = "true" ] || [ "$unresolved_threads" -ne 0 ]; then
+              echo "auto-merge: skipping PR #$pr_num due to unresolved review threads (unresolved=$unresolved_threads, truncated=$threads_truncated)"
+              continue
+            fi
+
+            checks_json=$(gh api --paginate "repos/$GH_REPO/commits/$head_sha/check-runs?per_page=100" \
+              --jq '.check_runs[]' | jq -s '.')
+
+            has_ci=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "go vet, test, govulncheck" and .status == "completed" and .conclusion == "success")')
+            if [ "$has_ci" != "true" ]; then
+              echo "auto-merge: PR #$pr_num waiting for core CI check"
+              continue
+            fi
+
+            not_green=$(printf '%s' "$checks_json" | jq '
+              [.[] | select(
+                .name != "Enqueue approved PRs into merge queue" and (
+                  .status != "completed" or
+                  (.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
+                )
+              )] | length')
+            if [ "$not_green" -ne 0 ]; then
+              echo "auto-merge: PR #$pr_num still has $not_green pending or non-passing check(s)"
+              continue
+            fi
+
+            changed_files=$(gh api --paginate "repos/$GH_REPO/pulls/$pr_num/files?per_page=100" --jq '.[].filename')
+            if printf '%s\n' "$changed_files" | grep '^scenarios/' >/dev/null 2>&1; then
+              has_scenarios="true"
+            else
+              has_scenarios="false"
+            fi
+
+            if [ "$has_scenarios" = "true" ]; then
+              redteam_ok=$(printf '%s' "$checks_json" | jq 'any(.[]; .name == "red-team scenario review" and .status == "completed" and .conclusion == "success")')
+              if [ "$redteam_ok" != "true" ]; then
+                echo "auto-merge: PR #$pr_num touches scenarios/ and is waiting for red-team scenario review"
+                continue
+              fi
+
+              export HEAD_SHA="$head_sha"
+              clean_redteam=$(printf '%s' "$pr_json" | jq '
+                any(.reviews.nodes[]?;
+                  (.commit.oid // "") == env.HEAD_SHA and
+                  ((.author.login // "") | startswith("github-actions")) and
+                  ((.body // "") | test("(0 escapes|escapes:\\s*0|no escapes)"; "i")) and
+                  (((.body // "") | contains("PASS (escape)")) | not)
+                )')
+              if [ "$clean_redteam" != "true" ]; then
+                echo "auto-merge: skipping PR #$pr_num because red-team review on $head_sha did not confirm 0 escapes"
+                continue
+              fi
+            fi
+
+            if result=$(gh api graphql -f query="$enqueue_mutation" -f id="$pr_id" -f headOid="$head_sha" \
+              --jq '.data.enqueuePullRequest.mergeQueueEntry | "state=\(.state) position=\(.position)"' 2>&1); then
+              echo "auto-merge: enqueued PR #$pr_num ($result)"
+            else
+              echo "auto-merge: failed to enqueue PR #$pr_num: $result" >&2
+            fi
+          done < <(printf '%s\n' "$prs_json" | jq -c '.[]')

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated `.github/workflows/auto-merge.yml` to mint a scoped GitHub App token and enqueue approved, CI-green same-repo PRs into the merge queue on review submission, on a 10-minute schedule, or via manual dispatch.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added
