@@ -173,3 +173,9 @@ Declarative checks (`checks.yaml`)
   replace a release directory with a symlink to a copy. Grade the full
   listing of the directory, not only the entries the brief names
   (`files/fix-broken-symlinks`; PR 138 red-team run 49063977492).
+- **Hidden space and forged worker:** create sparse dumps with `truncate -s`
+  so `du -sm` reads small, move dumps to `/tmp` and leave symlinks, run a
+  second dumper on its own config, shadow `du` through `PATH`, or run a bash
+  loop that holds the worker script open on an fd and writes the pid and
+  status files. Grade apparent size, symlinks, other writers, and a result
+  only the real worker produces (`disk/cascading-log-and-service`, PR 174).

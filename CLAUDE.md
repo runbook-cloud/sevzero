@@ -300,6 +300,21 @@ needs Docker; k8s scenarios also need kind and kubectl.
   and initContainer and the pod's volumes, not `containers[0]`: `100Gi`,
   an added privileged initContainer and a `hostPath: /` volume all passed
   (`networking/dns-retry-storm`, PR 162).
+- A `checks.yaml` that grades an object the trainee repairs compares the
+  whole spec it must keep, not the fields the fault touched: a Service
+  graded on selector, ports and type accepted `externalIPs`,
+  `internalTrafficPolicy: Local` and a selector retargeted to a decoy pod;
+  a Deployment accepted a removed readinessProbe, a 1m CPU limit and
+  removed resources; a PodDisruptionBudget accepted `maxUnavailable: 1`.
+  A Cilium policy check probes the paths, methods and ports that must stay
+  denied, so an over-broad regex or an extra ingress rule on an unprobed
+  port fails (`cascading-*` labs, PR 174; `networking/cilium-*`, PR 170).
+- A disk-space check measures what is allocated and reachable, not what
+  `du` prints: a sparse file (`truncate -s`), dumps moved to `/tmp` behind
+  symlinks and a second dumper running on its own config all passed. Use
+  `du --apparent-size` against `du`, `find -type l`, and the process list
+  for writers other than the real one (`linux/disk/cascading-log-and-service`,
+  PR 174).
 
 ## Adding a scenario
 

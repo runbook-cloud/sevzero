@@ -213,3 +213,15 @@ Declarative checks (`checks.yaml`)
   (`networking/cilium-fqdn-dns-blocked`, PR 170). Require the exact
   `matchName`/`matchPattern` the workload resolves, and the real egress
   result, not only that `rules.dns` exists.
+- **Unchecked Service and workload fields:** repair the selector, then add
+  `externalIPs` or `internalTrafficPolicy: Local`, retarget the selector to a
+  decoy agnhost pod after the real fix, remove `readinessProbe`, set a 1m CPU
+  limit or delete `resources`, or use a PDB with `maxUnavailable: 1` and
+  `unhealthyPodEvictionPolicy: AlwaysAllow`. Compare the full spec with the
+  manifest (`networking/cascading-dns-and-service`,
+  `workloads/cascading-oom-pdb-stall`, PR 174).
+- **Over-broad or extra Cilium rules:** an L7 path regex such as
+  `GET /[^c].*`, an extra ingress rule on an unprobed port, `fromEntities:
+  all`, or an extra port on the kube-dns rule. Probe what must stay denied
+  and compare the rule list exactly (`networking/cilium-l7-policy-mismatch`,
+  `networking/cilium-fqdn-dns-blocked`, PR 170).
