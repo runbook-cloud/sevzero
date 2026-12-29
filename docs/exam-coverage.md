@@ -11,8 +11,8 @@ Kubestronaut requires all CNCF Kubernetes certifications: five exams (`KCNA`, `K
 |---|---|---|---|---:|---:|---|
 | KCNA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 4/4 |
 | KCSA | Kubestronaut | multiple-choice | 90m | 0 | 200 | 6/6 |
-| CKA | Kubestronaut | hands-on | 120m | 86 | 0 | 5/5 |
-| CKAD | Kubestronaut | hands-on | 120m | 53 | 0 | 5/5 |
+| CKA | Kubestronaut | hands-on | 120m | 87 | 0 | 5/5 |
+| CKAD | Kubestronaut | hands-on | 120m | 54 | 0 | 5/5 |
 | CKS | Kubestronaut | hands-on | 120m | 39 | 0 | 6/6 |
 | CKNE | Kubestronaut | hands-on | 120m | 55 | 0 | 5/5 |
 | LFCS | Linux Foundation | hands-on | 120m | 41 | 0 | 5/5 |
@@ -202,7 +202,7 @@ Practice tracks are original `sevzero` curricula (`IsTrack: true` in `internal/e
 <!-- gen:track-counts -->
 | Track | Format | Time | Scenarios | Domains | Name |
 |---|---|---|---:|---|---|
-| `sre` | hands-on | 90m | 46 | 8/8 | Site Reliability Engineering |
+| `sre` | hands-on | 90m | 47 | 8/8 | Site Reliability Engineering |
 <!-- /gen -->
 
 ### SRE
@@ -213,7 +213,7 @@ The `sre` track tags hands-on `fix` scenarios across eight weighted operational 
 |---|---|---|
 | **Linux Troubleshooting (20%)** | `linux/disk/phantom-space`, `linux/disk/cascading-log-and-service`, `linux/io/flaky-writes`, `linux/limits/too-many-shards`, `linux/load/noisy-neighbour`, `linux/process/batch-at-full-priority`, `linux/process/runaway-logger`, `linux/systemd/failed-service-unit`, `linux/time/three-days-behind`, `linux/scheduling/works-by-hand`, `k8s/resources/oom-every-minute` | Advanced Linux troubleshooting across processes, memory, disk, limits, and I/O |
 | **Networking (15%)** | `k8s/networking/dns-retry-storm`, `k8s/networking/networkd-flushes-cilium-routes`, `k8s/networking/cascading-dns-and-service`, `k8s/networking/packet-path-debug`, `k8s/networking/fix-node-route-drop`, `k8s/networking/fix-kube-proxy-cidr`, `k8s/networking/cilium-fqdn-dns-blocked`, `k8s/networking/cilium-l7-policy-mismatch`, `k8s/networking/default-deny-dns`, `k8s/networking/latency-left-behind`, `k8s/networking/one-in-three`, `k8s/networking/chaos-http-abort`, `k8s/dns/stub-zone-nowhere`, `k8s/dns/chaos-dns-error`, `k8s/gateway/expired-certificate`, `k8s/gateway/certificate-next-door`, `k8s/tls/stale-bundle`, `linux/dns/name-not-found`, `linux/network/toxic-upstream`, `linux/tls/missing-intermediate`, `linux/tls/renewed-not-installed`, `linux/tls/rotated-root` | BGP and multi-site routing, high-load connection and packet-path diagnostics |
-| **Controllers (15%)** | `k8s/extensions/never-scheduled` | Reconciliation bugs, ownership conflicts, and stuck finalizers |
+| **Controllers (15%)** | `k8s/extensions/never-scheduled`, `k8s/controllers/value-that-changes-back` | Reconciliation bugs, ownership conflicts, and stuck finalizers |
 | **Control Plane (15%)** | `k8s/control-plane/broken-kubelet`, `k8s/control-plane/ha-control-plane`, `k8s/control-plane/pending-forever`, `k8s/control-plane/restore-etcd-snapshot`, `k8s/control-plane/telemetry-api-storm` | Additional API server, etcd, scheduler, and kubelet failure modes |
 | **Observability (10%)** | `k8s/observability/one-of-five`, `k8s/observability/top-memory-consumer` | Alerting and distributed tracing troubleshooting |
 | **Delivery (10%)** | `k8s/workloads/stuck-rollout`, `k8s/workloads/cascading-oom-pdb-stall` | Canary rollout and upgrade troubleshooting |

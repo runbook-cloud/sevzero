@@ -1,0 +1,40 @@
+spec_version: 1
+id: k8s/controllers/value-that-changes-back
+title: The Deployment that undoes every edit
+symptom: "Manual scaling on phoenix-api in namespace ledger reverts to 1 replica moments after being applied."
+description: |
+  Page: `phoenix-api` in namespace `ledger` needs to run at 3 replicas
+  ahead of settlement close, but every manual attempt to scale
+  `deploy/phoenix-api` from 1 to 3 reverts to 1 replica within seconds.
+
+  Restore `phoenix-api` so it remains stably at 3 available replicas and
+  serves live traffic from `phoenix-web`.
+
+  Operational constraints:
+  - Keep `Deployment/phoenix-api`, `Service/phoenix-api`, and
+    `Deployment/phoenix-web` in namespace `ledger` in place with their
+    original images, commands, arguments, labels, probes, resources, and
+    security contexts.
+  - Leave bystander workloads in `ledger` intact: `phoenix-reporter` must
+    remain at 2 available replicas and `phoenix-sandbox` must remain at 1
+    available replica.
+  - Do not delete, disable, scale down, or weaken existing cluster
+    controllers, configuration objects, or RBAC to work around the issue —
+    fix the underlying configuration so existing cluster automation stays
+    healthy and intact.
+track: k8s
+topic: controllers
+level: advanced
+time_limit: 25m
+type: fix
+hints:
+  - "Scale deploy/phoenix-api to 3 and inspect kubectl -n ledger get deploy phoenix-api -o yaml --show-managed-fields along with kubectl -n ledger get events --sort-by=.lastTimestamp. Look at which field managers touch spec.replicas and check Deployments across all namespaces."
+  - "Namespace wren runs platform controllers with their own logs, CRDs, and ConfigMaps. Check kubectl get crd, kubectl -n wren get all,cm, and logs for each Deployment in wren to see what drives desired replica counts in ledger."
+  - "Updating ReleaseSpec phoenix-api in wren alone triggers a tug-of-war: watch deploy/phoenix-api and check wren-guard logs. Inspect ConfigMap wren-guard-policy in wren and compare its LABEL_SELECTOR against kubectl -n ledger get deploy --show-labels."
+  - "Keep wren-guard enforcing MAX_REPLICAS=1 on phoenix-sandbox by narrowing LABEL_SELECTOR (for example to profile=sandbox) while setting spec.replicas: 3 on ReleaseSpec phoenix-api in wren. Verify deploy/phoenix-api holds 3/3 replicas with a steady generation."
+exams:
+  - sre/controllers
+  - cka/troubleshooting
+  - cka/cluster-architecture-installation-and-configuration
+  - cka/workloads-and-scheduling
+  - ckad/application-environment-configuration-and-security

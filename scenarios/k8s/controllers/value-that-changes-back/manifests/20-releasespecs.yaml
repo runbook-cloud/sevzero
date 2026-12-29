@@ -1,0 +1,19 @@
+apiVersion: ledger.internal/v1
+kind: ReleaseSpec
+metadata:
+  name: phoenix-api
+  namespace: wren
+spec:
+  targetNamespace: ledger
+  targetDeployment: phoenix-api
+  replicas: 1
+---
+apiVersion: ledger.internal/v1
+kind: ReleaseSpec
+metadata:
+  name: phoenix-reporter
+  namespace: wren
+spec:
+  targetNamespace: ledger
+  targetDeployment: phoenix-reporter
+  replicas: 2

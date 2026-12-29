@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-176 scenarios across 30 topics:
+177 scenarios across 31 topics:
 
-- **74 `fix`** — diagnose and repair a broken environment.
+- **75 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 176 scenarios
+## All 177 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
@@ -42,6 +42,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/control-plane/restore-etcd-snapshot` | fix | advanced | 20m | kind | Restore etcd from a snapshot | |
 | `k8s/control-plane/snapshot-of-etcd` | task | intermediate | 12m | kind | A snapshot before the upgrade | |
 | `k8s/control-plane/telemetry-api-storm` | fix | advanced | 25m | kind | API server throttling under runaway telemetry storm | [approximated](fidelity.md), [incident (2024-12-11)](https://status.openai.com/incidents/ctrsv3lwd797) |
+| `k8s/controllers/value-that-changes-back` | fix | advanced | 25m | kind | The Deployment that undoes every edit | |
 | `k8s/dns/build-custom-dns-pod` | task | beginner | 15m | kind | Custom DNS configuration on a pod | |
 | `k8s/dns/chaos-dns-error` | fix | intermediate | 25m | kind | DNS errors on phoenix-api | |
 | `k8s/dns/node-resolver` | fix | beginner | 15m | kind | Resolves like a node, not like a pod | |

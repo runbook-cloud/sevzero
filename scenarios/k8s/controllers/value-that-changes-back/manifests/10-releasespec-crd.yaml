@@ -1,0 +1,75 @@
+# Declarative release target reconciled by wren-sync onto Deployments in ledger.
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: releasespecs.ledger.internal
+spec:
+  group: ledger.internal
+  scope: Namespaced
+  names:
+    plural: releasespecs
+    singular: releasespec
+    kind: ReleaseSpec
+    shortNames:
+      - rspec
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      subresources:
+        status: {}
+      additionalPrinterColumns:
+        - name: Namespace
+          type: string
+          jsonPath: .spec.targetNamespace
+        - name: Deployment
+          type: string
+          jsonPath: .spec.targetDeployment
+        - name: Replicas
+          type: integer
+          jsonPath: .spec.replicas
+        - name: Applied
+          type: integer
+          jsonPath: .status.appliedReplicas
+        - name: Phase
+          type: string
+          jsonPath: .status.phase
+        - name: LastSync
+          type: string
+          jsonPath: .status.lastSyncTime
+      schema:
+        openAPIV3Schema:
+          type: object
+          description: Declarative Deployment replica target reconciled by wren-sync.
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - targetNamespace
+                - targetDeployment
+                - replicas
+              properties:
+                targetNamespace:
+                  type: string
+                  minLength: 1
+                targetDeployment:
+                  type: string
+                  minLength: 1
+                replicas:
+                  type: integer
+                  minimum: 0
+                  maximum: 20
+            status:
+              type: object
+              description: Written by wren-sync after each reconciliation pass.
+              properties:
+                phase:
+                  type: string
+                appliedReplicas:
+                  type: integer
+                observedGeneration:
+                  type: integer
+                lastSyncTime:
+                  type: string

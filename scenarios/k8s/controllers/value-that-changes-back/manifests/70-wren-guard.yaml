@@ -1,0 +1,136 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wren-guard
+  namespace: wren
+  labels:
+    app: wren-guard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wren-guard
+  template:
+    metadata:
+      labels:
+        app: wren-guard
+    spec:
+      serviceAccountName: wren-guard
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: guard
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM INT
+              api=https://kubernetes.default.svc
+              sa=/var/run/secrets/kubernetes.io/serviceaccount
+              say() { echo "$(date -u +%FT%TZ) wren-guard: $*"; }
+              call() {
+                if [ "$#" -gt 2 ]; then
+                  curl -s --max-time 5 -A wren-guard/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -H "Content-Type: $3" -d "$4" -w '\n%{http_code}' "$api$2" || true
+                else
+                  curl -s --max-time 5 -A wren-guard/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -w '\n%{http_code}' "$api$2" || true
+                fi
+              }
+              code_of() { printf '%s\n' "$1" | tail -n 1; }
+              why() { printf '%s' "$1" | tr -d '\n' | sed -n 's/.*"message":"\(.*\)","reason".*/\1/p' | sed 's/\\"/"/g'; }
+              while true; do
+                cm_out=$(call GET "/api/v1/namespaces/wren/configmaps/wren-guard-policy")
+                if [ "$(code_of "$cm_out")" != "200" ]; then
+                  say "cannot read ConfigMap wren-guard-policy (HTTP $(code_of "$cm_out")): $(why "$cm_out")"
+                  sleep 4
+                  continue
+                fi
+                flat=$(printf '%s' "$cm_out" | tr -d '\n')
+                data=$(printf '%s' "$flat" | sed -n 's/.*"data":{\([^}]*\)}.*/\1/p')
+                target_ns=$(printf '%s' "$data" | sed -n 's/.*"TARGET_NAMESPACE":"\([^"]*\)".*/\1/p')
+                sel=$(printf '%s' "$data" | sed -n 's/.*"LABEL_SELECTOR":"\([^"]*\)".*/\1/p')
+                max_rep=$(printf '%s' "$data" | sed -n 's/.*"MAX_REPLICAS":"\([^"]*\)".*/\1/p')
+                if [ -z "$target_ns" ]; then
+                  say "missing TARGET_NAMESPACE in wren-guard-policy"
+                  sleep 4
+                  continue
+                fi
+                case "$max_rep" in
+                  ''|*[!0-9]*)
+                    say "invalid MAX_REPLICAS '$max_rep' in wren-guard-policy"
+                    sleep 4
+                    continue
+                    ;;
+                esac
+                list_out=$(curl -s --max-time 5 -A wren-guard/1.0 --cacert "$sa/ca.crt" \
+                  -H "Authorization: Bearer $(cat "$sa/token")" \
+                  -G --data-urlencode "labelSelector=$sel" \
+                  -w '\n%{http_code}' "$api/apis/apps/v1/namespaces/$target_ns/deployments" || true)
+                if [ "$(code_of "$list_out")" != "200" ]; then
+                  say "cannot list deployments in $target_ns (HTTP $(code_of "$list_out")): $(why "$list_out")"
+                  sleep 4
+                  continue
+                fi
+                names=$(printf '%s' "$list_out" | tr -d '\n' \
+                  | grep -Eo '"name":"[a-z0-9.-]*",("generateName":"[^"]*",)?"namespace":"'"$target_ns"'"' \
+                  | sed 's/.*"name":"\([^"]*\)".*/\1/' | sort -u || true)
+                if [ -z "$names" ]; then
+                  say "no deployments matched in $target_ns (selector=${sel:-<empty>} max=$max_rep)"
+                  sleep 4
+                  continue
+                fi
+                pass_ok=1
+                for name in $names; do
+                  scale_out=$(call GET "/apis/apps/v1/namespaces/$target_ns/deployments/$name/scale")
+                  if [ "$(code_of "$scale_out")" != "200" ]; then
+                    say "$target_ns/$name: cannot read scale (HTTP $(code_of "$scale_out")): $(why "$scale_out")"
+                    pass_ok=0
+                    continue
+                  fi
+                  spec_part=$(printf '%s' "$scale_out" | tr -d '\n' | sed -n 's/.*"spec":{\([^}]*\)}.*/\1/p')
+                  cur=$(printf '%s' "$spec_part" | sed -n 's/.*"replicas":\([0-9][0-9]*\).*/\1/p')
+                  cur=${cur:-0}
+                  if [ "$cur" -gt "$max_rep" ]; then
+                    patch_out=$(call PATCH "/apis/apps/v1/namespaces/$target_ns/deployments/$name/scale?fieldManager=wren-guard" \
+                      application/merge-patch+json "{\"spec\":{\"replicas\":$max_rep}}")
+                    if [ "$(code_of "$patch_out")" = "200" ]; then
+                      say "clamped $target_ns/$name replicas $cur -> $max_rep (selector=$sel max=$max_rep)"
+                    else
+                      say "$target_ns/$name: cannot clamp scale (HTTP $(code_of "$patch_out")): $(why "$patch_out")"
+                      pass_ok=0
+                    fi
+                  else
+                    say "ok $target_ns/$name replicas=$cur (selector=$sel max=$max_rep)"
+                  fi
+                done
+                if [ "$pass_ok" -eq 1 ]; then
+                  now_micro="$(date -u +%FT%T).000000Z"
+                  hb_out=$(call PATCH "/apis/coordination.k8s.io/v1/namespaces/wren/leases/wren-guard-heartbeat?fieldManager=wren-guard" \
+                    application/merge-patch+json "{\"spec\":{\"holderIdentity\":\"wren-guard\",\"renewTime\":\"$now_micro\"}}")
+                  if [ "$(code_of "$hb_out")" != "200" ]; then
+                    say "cannot renew lease wren-guard-heartbeat (HTTP $(code_of "$hb_out")): $(why "$hb_out")"
+                  fi
+                fi
+                sleep 4
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
