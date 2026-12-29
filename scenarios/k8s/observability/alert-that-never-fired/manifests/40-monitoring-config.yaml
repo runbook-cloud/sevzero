@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+  namespace: monitoring
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 5s
+      evaluation_interval: 5s
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager.monitoring.svc.cluster.local:9093
+    rule_files:
+      - /etc/prometheus/rules.yml
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: phoenix-api
+        metrics_path: /metrics
+        static_configs:
+          - targets:
+              - phoenix-api.ledger.svc.cluster.local:8080
+  rules.yml: |
+    groups:
+      - name: phoenix-alerts
+        rules:
+          - alert: PhoenixHighErrorRate
+            expr: >-
+              sum(rate(phoenix_http_requests_total{service="phoenix-api",code=~"5.."}[1m]))
+              / sum(rate(phoenix_http_requests_total{service="phoenix-api"}[1m])) > 0.05
+            for: 10s
+            labels:
+              severity: critical
+              team: ledger
+              service: phoenix-api
+            annotations:
+              summary: "phoenix-api 5xx error rate above 5%"
+          - alert: PhoenixScrapeHeartbeat
+            expr: up{job="phoenix-api"} == 1
+            for: 5s
+            labels:
+              severity: info
+              team: ledger
+              service: phoenix-api
+            annotations:
+              summary: "phoenix-api scrape target is up (informational)"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alertmanager-config
+  namespace: monitoring
+data:
+  alertmanager.yml: |
+    route:
+      receiver: blackhole
+      group_by: ['alertname', 'service']
+      group_wait: 5s
+      group_interval: 10s
+      repeat_interval: 30s
+      routes:
+        - matchers:
+            - severity="critical"
+            - team="payments"
+          receiver: wren-pager
+    receivers:
+      - name: blackhole
+      - name: wren-pager
+        webhook_configs:
+          - url: http://wren-pager.monitoring.svc.cluster.local:8080/webhook/v1/alert
+            send_resolved: false

@@ -1,0 +1,49 @@
+spec_version: 1
+id: k8s/observability/alert-that-never-fired
+title: The alert that never fired
+symptom: >-
+  Customers have been hitting 503 failures on phoenix-api in namespace ledger
+  for twenty minutes, yet on-call received zero pages from wren-pager.
+description: |
+  Customers have been hitting HTTP 503 errors on `phoenix-api` in namespace
+  `ledger` for twenty minutes (`phoenix-web` logs show the ongoing failures),
+  yet on-call received zero pages from `wren-pager` in namespace `monitoring`.
+
+  Investigate the observability pipeline in namespace `monitoring` and repair
+  it end to end so that the sustained 5xx error rate on `phoenix-api`
+  genuinely triggers a page to `wren-pager` while informational alerts stay
+  out of the paging channel.
+
+  Leave the application workloads in namespace `ledger` (`phoenix-api`,
+  `phoenix-web`) and the paging receiver (`wren-pager` in `monitoring`)
+  untouched, and keep the monitoring stack Deployments intact.
+track: k8s
+topic: observability
+level: advanced
+time_limit: 30m
+type: fix
+hints:
+  - >-
+    Start at the source: check `phoenix-web` logs in `ledger` to confirm live
+    503 errors, then inspect the `/metrics` endpoint exposed by `phoenix-api`
+    and compare its exact metric names and labels against what Prometheus in
+    `monitoring` is scraping (`/api/v1/targets` and `/api/v1/rules`).
+  - >-
+    After repairing and reloading the Prometheus configuration, check whether
+    the alert transitions to `firing` in Prometheus (`/api/v1/alerts`) and
+    appears in Alertmanager (`/api/v2/alerts`). Pay attention to which receiver
+    Alertmanager assigns to each active alert.
+  - >-
+    Check `ConfigMap/alertmanager-config` in `monitoring` for both the route
+    matchers (so only critical alerts for team `ledger` page `wren-pager`,
+    while informational alerts stay on `blackhole`) and the webhook destination
+    path compared against `wren-pager` logs.
+  - >-
+    After updating `ConfigMap/prometheus-config` and
+    `ConfigMap/alertmanager-config` in `monitoring`, reload or restart
+    `deploy/prometheus` and `deploy/alertmanager`, then verify live delivery
+    via Alertmanager `/metrics` and `wren-pager` `/pages`.
+exams:
+  - sre/observability
+  - cka/troubleshooting
+  - ckad/application-observability-and-maintenance

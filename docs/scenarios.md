@@ -99,6 +99,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/spire-mutual-auth` | task | intermediate | 15m | kind | Require SPIRE mutual authentication between pods | |
 | `k8s/networking/stay-on-the-node` | task | intermediate | 10m | kind | Calls that stay on the node | |
 | `k8s/networking/wireguard-between-nodes` | task | intermediate | 15m | kind | Encrypt pod and node traffic with WireGuard | [approximated](fidelity.md) |
+| `k8s/observability/alert-that-never-fired` | fix | advanced | 30m | kind | The alert that never fired | |
 | `k8s/observability/export-hubble-flows` | task | intermediate | 15m | kind | Export dropped flows from Hubble | |
 | `k8s/observability/http-flows` | task | intermediate | 15m | kind | See the HTTP inside the flows | |
 | `k8s/observability/hubble-metrics` | task | intermediate | 15m | kind | Expose Hubble metrics for Prometheus | |

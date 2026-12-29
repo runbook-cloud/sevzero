@@ -1,0 +1,8 @@
+# Standalone minimal namespace for the Prometheus add-on (monitoring).
+# Provenance and image digests are documented in README.md next to this file.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    app.kubernetes.io/part-of: prometheus-addon
