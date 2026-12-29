@@ -631,7 +631,9 @@ func contains(list []string, v string) bool {
 }
 
 func hasControlChars(s string) bool {
-	return strings.ContainsFunc(s, unicode.IsControl)
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+	})
 }
 
 func validateIncidentURL(raw string) error {

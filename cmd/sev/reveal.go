@@ -38,6 +38,10 @@ the session passes and is viewed with sev check or sev review.`,
 			if err != nil {
 				return err
 			}
+			spec, err := a.scenarioFor(sess)
+			if err != nil {
+				return err
+			}
 			wasHidden := sess.IsHidden()
 			if wasHidden {
 				sess.Revealed = true
@@ -53,11 +57,6 @@ the session passes and is viewed with sev check or sev review.`,
 				}); err != nil {
 					return err
 				}
-			}
-
-			spec, err := a.scenarioFor(sess)
-			if err != nil {
-				return err
 			}
 			w := a.out
 			if wasHidden {

@@ -755,7 +755,12 @@ func (a *app) printSitting(e *exam.Exam, s *mock.Sitting, result mock.Result, no
 		if e.IsTrack {
 			unit = "practice track"
 		}
-		fmt.Fprintf(w, "Not in this sitting: %s. The repository has no scenario for %d%% of the %s by weight; that time went to the other domains.\n",
-			strings.Join(s.Without, ", "), missing, unit)
+		if s.Blind {
+			fmt.Fprintf(w, "Not in this sitting: %s. The repository has no blind-eligible scenario for %d%% of the %s by weight; that time went to the other domains.\n",
+				strings.Join(s.Without, ", "), missing, unit)
+		} else {
+			fmt.Fprintf(w, "Not in this sitting: %s. The repository has no scenario for %d%% of the %s by weight; that time went to the other domains.\n",
+				strings.Join(s.Without, ", "), missing, unit)
+		}
 	}
 }

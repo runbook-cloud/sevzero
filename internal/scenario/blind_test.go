@@ -50,6 +50,13 @@ func TestSymptomValidation(t *testing.T) {
 		}
 	})
 
+	t.Run("explicit empty string allowed to match schema", func(t *testing.T) {
+		spec := baseSpec("symptom: \"\"\n")
+		if spec.Symptom != "" {
+			t.Errorf("Symptom = %q, want empty", spec.Symptom)
+		}
+	})
+
 	t.Run("valid pager-alert symptom", func(t *testing.T) {
 		spec := baseSpec("symptom: \"Pager alert: storage requests are failing across namespace ledger.\"\n")
 		if !strings.Contains(spec.Symptom, "Pager alert:") {
@@ -75,6 +82,16 @@ func TestSymptomValidation(t *testing.T) {
 		{
 			name:    "contains newline control char",
 			line:    "symptom: |\n  First line of an alert.\n  Second line of an alert.\n",
+			wantErr: "symptom must not contain control characters",
+		},
+		{
+			name:    "contains unicode line separator",
+			line:    "symptom: \"First line of an alert.\\u2028Second line of an alert.\"\n",
+			wantErr: "symptom must not contain control characters",
+		},
+		{
+			name:    "contains unicode paragraph separator",
+			line:    "symptom: \"First paragraph is here.\\u2029Second paragraph is here.\"\n",
 			wantErr: "symptom must not contain control characters",
 		},
 		{
@@ -170,21 +187,50 @@ func wordTokens(s string) []string {
 	return raw
 }
 
-// stemWord folds common English inflectional suffixes on words of length >= 5
-// so singular/plural and basic verb variants (e.g. routes/route, files/file,
-// oomkills/oomkill, flushes/flush, dropped/drop, scaling/scale) are caught too.
+// stemWord folds common English inflectional suffixes so singular/plural and
+// basic verb variants (e.g. routes/route, files/file, oomkills/oomkill,
+// flushes/flush, dropped/drop, scaling/scale) normalize to matching stems.
 func stemWord(w string) string {
+	base := w
+	doubledSuffix := false
 	switch {
 	case len(w) >= 6 && strings.HasSuffix(w, "ing"):
-		return strings.TrimSuffix(w, "ing")
+		base = strings.TrimSuffix(w, "ing")
+		doubledSuffix = true
 	case len(w) >= 5 && strings.HasSuffix(w, "es"):
-		return strings.TrimSuffix(w, "es")
+		base = strings.TrimSuffix(w, "es")
 	case len(w) >= 5 && strings.HasSuffix(w, "ed"):
-		return strings.TrimSuffix(w, "ed")
+		base = strings.TrimSuffix(w, "ed")
+		doubledSuffix = true
 	case len(w) >= 4 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss"):
-		return strings.TrimSuffix(w, "s")
-	default:
-		return w
+		base = strings.TrimSuffix(w, "s")
+	}
+	if doubledSuffix && len(base) >= 4 {
+		last := base[len(base)-1]
+		if last == base[len(base)-2] && last != 'l' && last != 's' && last != 'z' {
+			base = base[:len(base)-1]
+		}
+	}
+	if len(base) >= 4 && strings.HasSuffix(base, "e") && !strings.HasSuffix(base, "ee") {
+		base = base[:len(base)-1]
+	}
+	return base
+}
+
+func TestStemWordInflections(t *testing.T) {
+	pairs := [][2]string{
+		{"route", "routes"},
+		{"file", "files"},
+		{"drop", "dropped"},
+		{"scale", "scaling"},
+		{"oomkill", "oomkills"},
+		{"flush", "flushes"},
+	}
+	for _, p := range pairs {
+		a, b := stemWord(p[0]), stemWord(p[1])
+		if a != b {
+			t.Errorf("stemWord(%q) = %q, stemWord(%q) = %q, want equal stems", p[0], a, p[1], b)
+		}
 	}
 }
 

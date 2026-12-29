@@ -177,6 +177,9 @@ func matchesBlindDomain(s *scenario.Spec, domain, trackExam string) bool {
 func (a *app) startScenario(ctx context.Context, ref string, yes, noShell, blind bool) error {
 	spec, err := a.findScenario(ref)
 	if err != nil {
+		if blind {
+			return errors.New("blind scenario could not be loaded (use --scenarios to point at the right directory)")
+		}
 		return err
 	}
 	return a.startScenarioSpec(ctx, spec, yes, noShell, blind)
@@ -213,21 +216,23 @@ func (a *app) startScenarioSpec(ctx context.Context, spec *scenario.Spec, yes, n
 	if err != nil {
 		return err
 	}
-	startTarget := spec.ID
-	if sess.IsHidden() {
-		startTarget = sess.ID
-	}
 	startBegin := a.now().UTC()
 	fmt.Fprintf(a.err, "Starting session %s\n", sess.ID)
 	startedWarm, err := a.tryStartOnWarmCluster(ctx, rt, store, spec, sess, startBegin)
 	if err != nil {
 		_ = store.Stop(sess)
-		return fmt.Errorf("start %s: %w", startTarget, err)
+		if sess.IsHidden() {
+			return fmt.Errorf("start %s: environment startup failed", sess.ID)
+		}
+		return fmt.Errorf("start %s: %w", spec.ID, err)
 	}
 	if !startedWarm {
 		if err := rt.Start(ctx, spec, sess); err != nil {
 			_ = store.Stop(sess)
-			return fmt.Errorf("start %s: %w", startTarget, err)
+			if sess.IsHidden() {
+				return fmt.Errorf("start %s: environment startup failed", sess.ID)
+			}
+			return fmt.Errorf("start %s: %w", spec.ID, err)
 		}
 	}
 	// Start may have run for a while (image build, kind cluster); the clock starts now.

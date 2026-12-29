@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,6 +85,7 @@ func writeBlindScenarioFixture(t *testing.T, scenariosDir, id, title, symptom, r
 type blindLeakRuntime struct {
 	fakeRuntime
 	name       string
+	startErr   error
 	checkPass  bool
 	checkOut   string
 	lastBaseEn []string
@@ -97,6 +99,9 @@ func (r *blindLeakRuntime) Name() string {
 }
 
 func (r *blindLeakRuntime) Start(_ context.Context, spec *scenario.Spec, sess *session.Session) error {
+	if r.startErr != nil {
+		return r.startErr
+	}
 	r.lastBaseEn = runtime.BaseEnv(spec, sess)
 	if r.name == scenario.RuntimeVM {
 		sess.SetRuntime("driver", scenario.RuntimeVM)
@@ -469,7 +474,7 @@ func TestBlindCheckPassAndRevealLifecycle(t *testing.T) {
 			t.Fatalf("check pass: %v", err)
 		}
 		got := out.String()
-		for _, want := range []string{"PASSED", "Scenario revealed: k8s/networking/blind-pass-case — Blind Pass Case", "Further reading:", incidentSummary, incidentURL} {
+		for _, want := range []string{"PASSED", "Scenario revealed: k8s/networking/blind-pass-case — Blind Pass Case", "Fidelity note: " + fidelityNote, "Further reading:", incidentSummary, incidentURL} {
 			if !strings.Contains(got, want) {
 				t.Errorf("check pass output missing %q:\n%s", want, got)
 			}
@@ -576,6 +581,77 @@ func TestBlindCheckPassAndRevealLifecycle(t *testing.T) {
 			t.Errorf("expected stopped blind session %s revealed, got:\n%s", stoppedBlind.ID, out.String())
 		}
 	})
+
+	t.Run("check pass prints incident after explicit reveal", func(t *testing.T) {
+		h := t.TempDir()
+		rt := &blindLeakRuntime{name: scenario.RuntimeKind, checkPass: true}
+		var out bytes.Buffer
+		a := &app{
+			opts:  &options{scenariosDir: scenariosDir, quizzesDir: t.TempDir(), home: h},
+			out:   &out,
+			err:   &out,
+			clock: func() time.Time { return now },
+			runtimeFactory: func(context.Context, string) (runtime.Runtime, func(), error) {
+				return rt, func() {}, nil
+			},
+		}
+		if err := a.startScenario(context.Background(), "k8s/networking/blind-pass-case", true, true, true); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		if err := newRevealCmd(a).Execute(); err != nil {
+			t.Fatalf("reveal: %v", err)
+		}
+		out.Reset()
+		if err := newCheckCmd(a).Execute(); err != nil {
+			t.Fatalf("check pass after reveal: %v", err)
+		}
+		got := out.String()
+		if strings.Contains(got, "Scenario revealed:") {
+			t.Errorf("check pass after explicit reveal should not repeat Scenario revealed header:\n%s", got)
+		}
+		for _, want := range []string{"PASSED", "Further reading:", incidentSummary, incidentURL} {
+			if !strings.Contains(got, want) {
+				t.Errorf("check pass after explicit reveal missing %q:\n%s", want, got)
+			}
+		}
+	})
+
+	t.Run("reveal does not mutate session when scenario cannot be loaded", func(t *testing.T) {
+		h := t.TempDir()
+		var out bytes.Buffer
+		a := &app{
+			opts:  &options{scenariosDir: t.TempDir(), quizzesDir: t.TempDir(), home: h},
+			out:   &out,
+			err:   &out,
+			clock: func() time.Time { return now },
+		}
+		sess, err := a.store().CreateBlind("k8s/networking/missing-scenario", scenario.TrackK8s, 15*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		revErr := newRevealCmd(a).Execute()
+		if revErr == nil {
+			t.Fatal("expected reveal error when scenario is missing")
+		}
+		assertNoBlindLeak(t, revErr.Error(), "missing-scenario", "networking")
+		reloaded, err := a.store().Load(sess.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reloaded.Revealed {
+			t.Error("session was marked Revealed=true despite scenario load failure")
+		}
+		records, err := a.store().Records()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range records {
+			if r.Event == "reveal" {
+				t.Errorf("unexpected reveal record written on failed reveal: %+v", r)
+			}
+		}
+	})
 }
 
 func TestBlindMockInterviewAndSRE(t *testing.T) {
@@ -659,6 +735,17 @@ func TestBlindMockInterviewAndSRE(t *testing.T) {
 		t.Fatalf("mock sre --blind: %v", err)
 	}
 	assertNoBlindLeak(t, out.String(), "blind-one", "blind-two", "secret-linux", "secret-k8s", "delivery")
+
+	// Ending the blind SRE sitting uses blind-eligible wording for missing domains.
+	out.Reset()
+	endSRE := newMockCmd(a)
+	endSRE.SetArgs([]string{"--end"})
+	if err := endSRE.Execute(); err != nil {
+		t.Fatalf("mock sre --end: %v", err)
+	}
+	if !strings.Contains(out.String(), "no blind-eligible scenario") {
+		t.Errorf("ended blind sitting missing blind-eligible wording:\n%s", out.String())
+	}
 }
 
 func TestBlindScenarioForAndWarmClusterMasking(t *testing.T) {
@@ -706,6 +793,27 @@ func TestBlindScenarioForAndWarmClusterMasking(t *testing.T) {
 		t.Errorf("expected generic warm skip message, got:\n%s", out.String())
 	}
 	assertNoBlindLeak(t, out.String(), "secret-cp", "control-plane", "Secret CP Fault")
+
+	// Blind lookup error must not leak the scenario reference.
+	if err := a.startScenario(context.Background(), "k8s/control-plane/does-not-exist", true, true, true); err == nil {
+		t.Fatal("expected blind lookup error")
+	} else {
+		assertNoBlindLeak(t, err.Error(), "does-not-exist", "control-plane")
+	}
+
+	// Blind isolated startup error must not leak underlying runtime error details.
+	failRT := &blindLeakRuntime{startErr: errors.New("docker build failed for /scenarios/k8s/control-plane/secret-cp")}
+	a.runtimeFactory = func(context.Context, string) (runtime.Runtime, func(), error) {
+		return failRT, func() {}, nil
+	}
+	if err := a.startScenario(context.Background(), "k8s/control-plane/secret-cp", true, true, true); err == nil {
+		t.Fatal("expected blind isolated startup error")
+	} else {
+		if !strings.Contains(err.Error(), "environment startup failed") {
+			t.Errorf("unexpected blind startup error: %v", err)
+		}
+		assertNoBlindLeak(t, err.Error(), "secret-cp", "control-plane", "docker build failed")
+	}
 }
 
 func TestListJSONOmitsIncidentForBlindReplays(t *testing.T) {

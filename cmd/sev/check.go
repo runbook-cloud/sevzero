@@ -91,9 +91,12 @@ to keep is intact.`,
 				fmt.Fprintf(a.out, "\nPASSED  %s, hints used %d. Run `sev stop` to tear the environment down.\n", clock, sess.HintsUsed)
 				if wasHidden {
 					fmt.Fprintf(a.out, "\nScenario revealed: %s — %s\n", spec.ID, spec.Title)
-					if spec.Incident != nil {
-						fmt.Fprint(a.out, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
+					if spec.EffectiveFidelity() != scenario.FidelityNative && strings.TrimSpace(spec.FidelityNote) != "" {
+						fmt.Fprintf(a.out, "Fidelity note: %s\n", strings.TrimSpace(spec.FidelityNote))
 					}
+				}
+				if sess.Blind && spec.Incident != nil {
+					fmt.Fprint(a.out, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
 				}
 				return nil
 			}
