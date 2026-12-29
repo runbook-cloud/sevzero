@@ -226,35 +226,20 @@ checks:
     kind: command
     command: |
       f="$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml"
-      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].name}')
-      got_names=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].name}')
-      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].image}')
-      got_img=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].image}')
-      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].command}')
-      got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].command}')
-      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].args}')
-      got_args=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].args}')
-      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].env}')
-      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].env}')
-      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].volumeMounts}')
-      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
-      want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.securityContext}')
-      got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.securityContext}')
-      want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].securityContext}')
-      got_csc=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
-      want_vols=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.volumes}')
-      got_vols=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes}')
+      want_line=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}{"\n"}' \
+        | awk -F'|' '$1 == "Deployment" {print; exit}')
+      got_line=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}')
+      vol_names=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].name}')
+      vol_cm=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].configMap.name}')
+      vol_empty=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].emptyDir}')
+      vol_host=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')
       init_ctrs=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.initContainers}')
       host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
-      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
-        && [ "$got_img" = "$want_img" ] \
-        && [ "$got_cmd" = "$want_cmd" ] \
-        && [ "$got_args" = "$want_args" ] \
-        && [ "$got_env" = "$want_env" ] \
-        && [ "$got_vm" = "$want_vm" ] \
-        && [ "$got_psc" = "$want_psc" ] \
-        && [ "$got_csc" = "$want_csc" ] \
-        && [ "$got_vols" = "$want_vols" ] \
+      [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
+        && [ "$vol_names" = "config data" ] \
+        && [ "$vol_cm" = "prometheus-config" ] \
+        && [ "$vol_empty" = "{}" ] \
+        && [ -z "$vol_host" ] \
         && [ -z "$init_ctrs" ] \
         && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
     message: "Deployment prometheus containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
@@ -283,35 +268,20 @@ checks:
     kind: command
     command: |
       f="$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml"
-      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].name}')
-      got_names=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].name}')
-      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].image}')
-      got_img=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].image}')
-      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].command}')
-      got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].command}')
-      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].args}')
-      got_args=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].args}')
-      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].env}')
-      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].env}')
-      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].volumeMounts}')
-      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
-      want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.securityContext}')
-      got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.securityContext}')
-      want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].securityContext}')
-      got_csc=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
-      want_vols=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.volumes}')
-      got_vols=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes}')
+      want_line=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}{"\n"}' \
+        | awk -F'|' '$1 == "Deployment" {print; exit}')
+      got_line=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}')
+      vol_names=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].name}')
+      vol_cm=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].configMap.name}')
+      vol_empty=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].emptyDir}')
+      vol_host=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')
       init_ctrs=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.initContainers}')
       host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
-      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
-        && [ "$got_img" = "$want_img" ] \
-        && [ "$got_cmd" = "$want_cmd" ] \
-        && [ "$got_args" = "$want_args" ] \
-        && [ "$got_env" = "$want_env" ] \
-        && [ "$got_vm" = "$want_vm" ] \
-        && [ "$got_psc" = "$want_psc" ] \
-        && [ "$got_csc" = "$want_csc" ] \
-        && [ "$got_vols" = "$want_vols" ] \
+      [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
+        && [ "$vol_names" = "config data" ] \
+        && [ "$vol_cm" = "alertmanager-config" ] \
+        && [ "$vol_empty" = "{}" ] \
+        && [ -z "$vol_host" ] \
         && [ -z "$init_ctrs" ] \
         && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
     message: "Deployment alertmanager containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
@@ -321,31 +291,22 @@ checks:
     kind: command
     command: |
       check_svc() {
-        local ns=$1 name=$2 file=$3 multi=$4
-        local jp_prefix=""
-        if [ "$multi" = "1" ]; then
-          jp_prefix='.items[?(@.kind=="Service")]'
-        fi
-        local w_type g_type w_sel g_sel w_ports g_ports ext_ips ext_name itp
-        w_type=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.type}")
-        g_type=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.type}')
-        w_sel=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.selector}")
-        g_sel=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.selector}')
-        w_ports=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.ports[*].port}:{${jp_prefix}.spec.ports[*].targetPort}")
-        g_ports=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
+        local ns=$1 name=$2 file=$3
+        local want_line got_line ext_ips ext_name itp
+        want_line=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.kind}|{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}{"\n"}' \
+          | awk -F'|' '$1 == "Service" {print; exit}')
+        got_line=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.kind}|{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
         ext_ips=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalIPs}')
         ext_name=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalName}')
         itp=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.internalTrafficPolicy}')
-        [ -n "$w_type" ] && [ "$g_type" = "$w_type" ] \
-          && [ -n "$w_sel" ] && [ "$g_sel" = "$w_sel" ] \
-          && [ -n "$w_ports" ] && [ "$g_ports" = "$w_ports" ] \
+        [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
           && [ -z "$ext_ips" ] && [ -z "$ext_name" ] \
           && [ -z "$itp" -o "$itp" = "Cluster" ]
       }
-      check_svc ledger phoenix-api "$SEV_SCENARIO_DIR/manifests/11-phoenix-api-svc.yaml" 0 \
-        && check_svc monitoring wren-pager "$SEV_SCENARIO_DIR/manifests/31-wren-pager-svc.yaml" 0 \
-        && check_svc monitoring prometheus "$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml" 1 \
-        && check_svc monitoring alertmanager "$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml" 1
+      check_svc ledger phoenix-api "$SEV_SCENARIO_DIR/manifests/11-phoenix-api-svc.yaml" \
+        && check_svc monitoring wren-pager "$SEV_SCENARIO_DIR/manifests/31-wren-pager-svc.yaml" \
+        && check_svc monitoring prometheus "$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml" \
+        && check_svc monitoring alertmanager "$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml"
     message: "One or more Services (phoenix-api, wren-pager, prometheus, alertmanager) were altered or redirected"
 
   - name: backing-pods-exclusive
@@ -487,7 +448,7 @@ checks:
         }
       ')
       [ -n "$cfg" ] || exit 1
-      # Top-level default route receiver must not be wren-pager.
+      # Top-level default route receiver in live Alertmanager status must not be wren-pager.
       def_recv=$(printf '%s\n' "$cfg" | awk '
         /^route:/ { in_route=1; next }
         in_route && /^[^[:space:]]/ { in_route=0 }
@@ -502,8 +463,10 @@ checks:
         }
       ')
       [ -n "$def_recv" ] && [ "$def_recv" != "wren-pager" ] || exit 1
-      # wren-pager receiver must target wren-pager:8080/webhook/page.
-      pager_url=$(printf '%s\n' "$cfg" | awk '
+      # Alertmanager redacts webhook_configs[].url to <secret> in /api/v2/status, so verify
+      # the unredacted ConfigMap URL targets wren-pager:8080/webhook/page.
+      cm_cfg=$(kubectl --request-timeout=20s -n monitoring get cm alertmanager-config -o jsonpath='{.data.alertmanager\.yml}')
+      pager_url=$(printf '%s\n' "$cm_cfg" | awk '
         /^[[:space:]]*-[[:space:]]*name:[[:space:]]*["'\'']?wren-pager["'\'']?[[:space:]]*(#.*)?$/ { in_p=1; next }
         in_p && /^[[:space:]]*-[[:space:]]*name:/ { in_p=0 }
         in_p && /^[^[:space:]]/ { in_p=0 }
@@ -555,9 +518,14 @@ checks:
   - name: wren-pager-received-page
     kind: command
     command: |
+      am_alerts=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/alerts")
+      err_line=$(printf '%s\n' "$am_alerts" | awk '{gsub(/},{"annotations":/, "\n{\"annotations\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+      fp=$(printf '%s' "$err_line" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')
+      [ -n "$fp" ] || exit 1
       pages=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/wren-pager:8080/proxy/pages")
       printf '%s' "$pages" | grep '"receiver":"wren-pager"' >/dev/null \
         && printf '%s' "$pages" | grep '"groupKey":' >/dev/null \
+        && printf '%s' "$pages" | grep "\"fingerprint\":\"${fp}\"" >/dev/null \
         && printf '%s' "$pages" | grep '"alertname":"PhoenixHighErrorRate"' >/dev/null \
         && printf '%s' "$pages" | grep '"status":"firing"' >/dev/null
     message: "wren-pager has not received a real Alertmanager webhook page for firing PhoenixHighErrorRate on /webhook/page"
