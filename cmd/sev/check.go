@@ -99,7 +99,7 @@ to keep is intact.`,
 					fmt.Fprint(a.out, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
 				}
 				if spec.HasFile(scenario.FileDebrief) {
-					fmt.Fprintln(a.out, "Run 'sev debrief' to record your root-cause debrief.")
+					fmt.Fprintf(a.out, "Run 'sev debrief %s' to record your root-cause debrief.\n", sess.ID)
 				}
 				return nil
 			}

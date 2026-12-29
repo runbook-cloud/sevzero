@@ -49,7 +49,7 @@ func TestCheckPromptsDebriefOnlyWhenFileExistsAndPassed(t *testing.T) {
 		"Pager alert: host storage checks are failing in another sandbox.", scenario.RuntimeDocker, "intermediate",
 		[]string{"sre/linux-troubleshooting"}, "")
 
-	runCheck := func(t *testing.T, id string, pass bool) string {
+	runCheck := func(t *testing.T, id string, pass bool) (string, string) {
 		t.Helper()
 		home := t.TempDir()
 		rt := &blindLeakRuntime{name: scenario.RuntimeDocker, checkPass: pass}
@@ -66,29 +66,32 @@ func TestCheckPromptsDebriefOnlyWhenFileExistsAndPassed(t *testing.T) {
 		if err := a.startScenario(context.Background(), id, true, true, true); err != nil {
 			t.Fatal(err)
 		}
+		active, err := a.store().Active()
+		if err != nil || len(active) != 1 {
+			t.Fatalf("active sessions = %d (err=%v), want 1", len(active), err)
+		}
+		sessID := active[0].ID
 		out.Reset()
 		cmd := newCheckCmd(a)
 		cmd.SilenceUsage = true
 		cmd.SilenceErrors = true
-		err := cmd.Execute()
+		err = cmd.Execute()
 		if pass && err != nil {
 			t.Fatalf("check pass err = %v", err)
 		}
 		if !pass && err == nil {
 			t.Fatal("check fail unexpectedly succeeded")
 		}
-		return out.String()
+		return out.String(), sessID
 	}
 
-	const wantPrompt = "Run 'sev debrief' to record your root-cause debrief."
-
-	if got := runCheck(t, "linux/disk/with-debrief", true); !strings.Contains(got, wantPrompt) {
-		t.Errorf("passed check with debrief.yaml missing prompt:\n%s", got)
+	if got, sessID := runCheck(t, "linux/disk/with-debrief", true); !strings.Contains(got, "Run 'sev debrief "+sessID+"' to record your root-cause debrief.") {
+		t.Errorf("passed check with debrief.yaml missing prompt for session %s:\n%s", sessID, got)
 	}
-	if got := runCheck(t, "linux/disk/with-debrief", false); strings.Contains(got, wantPrompt) {
+	if got, _ := runCheck(t, "linux/disk/with-debrief", false); strings.Contains(got, "sev debrief") {
 		t.Errorf("failed check unexpectedly printed debrief prompt:\n%s", got)
 	}
-	if got := runCheck(t, "linux/disk/without-debrief", true); strings.Contains(got, wantPrompt) {
+	if got, _ := runCheck(t, "linux/disk/without-debrief", true); strings.Contains(got, "sev debrief") {
 		t.Errorf("passed check without debrief.yaml unexpectedly printed debrief prompt:\n%s", got)
 	}
 }
