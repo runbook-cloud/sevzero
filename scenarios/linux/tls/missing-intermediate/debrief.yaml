@@ -1,0 +1,17 @@
+spec_version: 1
+model_answer: |
+  After renewal, /etc/phoenix-gateway/tls/server.pem held only the leaf
+  certificate while issuing-ca.pem sat unserved beside it, so phoenix-reporter
+  (pinning only the Ledger root CA) failed verification with curl 60. openssl
+  s_client -showcerts on 127.0.0.1:8443 proved only one cert was served, while
+  openssl verify passed against ca-bundle.pem once issuing-ca.pem was added as
+  untrusted. Writing leaf plus issuing-ca.pem into server.pem and restarting
+  phoenix-gateway via its launcher restores pulls without altering the client
+  root bundle. Automate full-chain PEM builds and gate cert reloads on
+  s_client chain verification against root-only trust stores.
+checklist:
+  root_cause: "phoenix-gateway served only the leaf certificate in /etc/phoenix-gateway/tls/server.pem without appending issuing-ca.pem, breaking chain validation for root-only clients."
+  evidence: "openssl s_client -showcerts on 127.0.0.1:8443 returned one certificate while openssl verify passed against ca-bundle.pem when issuing-ca.pem was supplied."
+  ruled_out: "Ruled out an expired or wrong-SAN leaf and a corrupt reporter root bundle by inspecting the leaf certificate and verifying it against ca-bundle.pem with issuing-ca.pem."
+  mitigation: "Concatenate server.pem and issuing-ca.pem atomically into server.pem and restart phoenix-gateway via its launcher, leaving phoenix-reporter and its root bundle untouched."
+  prevention: "Automate full-chain PEM assembly in certificate deployment pipelines and verify served chains with openssl s_client against root-only trust stores before and after reload."

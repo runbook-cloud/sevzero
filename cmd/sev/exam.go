@@ -27,12 +27,14 @@ scorecard: every domain with its weight, the scenarios and questions filed
 under it, and whether you have done each one cleanly.
 
 A scenario is clean once a check passed inside the time limit in a session
-where no hint was taken. A question is clean while your latest answer to it
-is right. Readiness weighs the clean share of each domain by the domain's
-weight; a domain with no material counts as zero, so 100% means every domain
-has material and all of it is clean. It measures your practice on what this
-repository holds (docs/exam-coverage.md lists the gaps), and it is not a
-prediction of an exam or interview result.`,
+where no hint was taken (for practice tracks such as sre, a scenario is
+solid once a single blind session passes inside the time limit with no hints
+or reveal and records a debrief scoring at least 4/5). A question is clean
+while your latest answer to it is right. Readiness weighs the clean share of
+each domain by the domain's weight; a domain with no material counts as zero,
+so 100% means every domain has material and all of it is clean. It measures
+your practice on what this repository holds (docs/exam-coverage.md lists the
+gaps), and it is not a prediction of an exam or interview result.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) == 0 {
@@ -142,13 +144,17 @@ func (a *app) printCard(card *scorecard.Card) {
 	} else {
 		fmt.Fprintf(w, "%s  (%s, %s, %d minutes, curriculum %s)\n\n", e.Name, strings.ToUpper(e.ID), e.Format, e.Minutes, e.Revision)
 	}
+	cleanLabel := "clean"
+	if e.IsTrack {
+		cleanLabel = "solid"
+	}
 	for i := range card.Domains {
 		d := &card.Domains[i]
 		fmt.Fprintf(w, "%3d%%  %s  [%s/%s]\n", d.Domain.Weight, d.Domain.Name, e.ID, d.Domain.Slug)
 		if len(d.Items) == 0 {
 			fmt.Fprintln(w, "        no practice material yet")
 		} else {
-			fmt.Fprintf(w, "        %d of %d clean\n", d.Count(scorecard.Clean), len(d.Items))
+			fmt.Fprintf(w, "        %d of %d %s\n", d.Count(scorecard.Clean), len(d.Items), cleanLabel)
 		}
 		for _, it := range d.Items {
 			mark := " "
@@ -168,7 +174,7 @@ func (a *app) printCard(card *scorecard.Card) {
 		if card.DomainsWithMaterial() < len(card.Domains) {
 			fmt.Fprintln(w, "Domains with no practice material yet contribute 0% until scenarios are added.")
 		}
-		fmt.Fprintln(w, "[x] clean   [~] tried, not clean (failed, over the limit, or a hint was taken)   [ ] untried")
+		fmt.Fprintln(w, "[x] solid = passed blind, within limit, no hints, debrief >= 4/5   [~] tried   [ ] untried")
 		fmt.Fprintln(w, "Readiness counts only what is listed above; docs/exam-coverage.md lists the practice track gaps.")
 	} else {
 		fmt.Fprintf(w, "Material in %d of %d domains (%d%% of the exam by weight).  Readiness %.1f%%.\n",

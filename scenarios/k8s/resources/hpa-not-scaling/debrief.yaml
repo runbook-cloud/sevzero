@@ -1,0 +1,19 @@
+spec_version: 1
+model_answer: |
+  HorizontalPodAutoscaler phoenix-api-hpa in ledger could not scale
+  deploy/phoenix-api for two reasons: container api omitted
+  resources.requests.cpu (leaving ScalingActive=False with
+  FailedGetResourceMetric and <unknown>/50%), and phoenix-api-hpa capped
+  maxReplicas at 1. kubectl -n ledger top pods proved metrics-server reported
+  live CPU load from wren-load (>=40m), while describe hpa phoenix-api-hpa
+  confirmed FailedGetResourceMetric alongside maxReplicas: 1. Setting
+  requests.cpu=50m on deploy/phoenix-api and patching phoenix-api-hpa to
+  maxReplicas=4 enables live utilization scaling to at least 2 Ready replicas.
+  Require resource requests and maxReplicas > minReplicas in CI/admission
+  checks, and alert on ScalingActive=False.
+checklist:
+  root_cause: "deploy/phoenix-api omitted resources.requests.cpu so HPA failed to compute CPU utilization (FailedGetResourceMetric), and phoenix-api-hpa capped maxReplicas at 1."
+  evidence: "kubectl top pods -n ledger showed live CPU usage from metrics-server while describe hpa phoenix-api-hpa showed ScalingActive=False (FailedGetResourceMetric) and maxReplicas: 1."
+  ruled_out: "Ruled out a metrics-server outage or idle workload via live kubectl top output and Available v1beta1.metrics.k8s.io, and ruled out manual scaling while HPA stays broken."
+  mitigation: "Set resources.requests.cpu=50m on deploy/phoenix-api container api and patch hpa/phoenix-api-hpa maxReplicas to 4 in place, then wait for HPA scale-up."
+  prevention: "Enforce admission/CI checks requiring resource requests on HPA targets and maxReplicas > minReplicas, and alert whenever an HPA reports ScalingActive=False."

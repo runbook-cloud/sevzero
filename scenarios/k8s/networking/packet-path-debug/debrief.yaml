@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  A stray maintenance iptables rule (wren-maint-drop) in the node's filter
+  FORWARD chain dropped TCP 8080 packets to phoenix-api's pod IP, breaking
+  phoenix-web calls to phoenix-api while peer service phoenix-archive stayed
+  reachable. iptables -L FORWARD -nv --line-numbers from a sysadmin node debug
+  pod proved the wren-maint-drop DROP rule had active drop counters after
+  Services, Endpoints, NetworkPolicies, and ss -tln checked out healthy.
+  Deleting only that single rule preserves kube-proxy jumps and the standing
+  198.51.100.0/24 wren-egress-guard rule, restoring traffic without restarting
+  pods. Manage host firewall rules declaratively and audit unexpected iptables
+  drift after maintenance.
+checklist:
+  root_cause: "A leftover wren-maint-drop rule in the node's filter FORWARD chain dropped TCP 8080 traffic to phoenix-api's pod IP."
+  evidence: "iptables -L FORWARD -nv --line-numbers from a node debug pod showed the wren-maint-drop DROP rule matching phoenix-api's pod IP on port 8080 with active drop counters."
+  ruled_out: "Ruled out Service, Endpoint, NetworkPolicy, and listener faults via kubectl get svc,endpoints,netpol, ss -tln in phoenix-api, and working traffic to phoenix-archive."
+  mitigation: "Delete only the wren-maint-drop rule from filter FORWARD via a temporary node debug pod without flushing chains or touching wren-egress-guard, then delete the debug pod."
+  prevention: "Manage node firewall rules declaratively rather than via manual iptables inserts, require post-maintenance rule cleanup checks, and alert on host netfilter drift."

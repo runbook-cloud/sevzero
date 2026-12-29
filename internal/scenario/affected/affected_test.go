@@ -52,6 +52,10 @@ func TestSelect(t *testing.T) {
 			ids: []string{"k8s/workloads/stuck-rollout", "linux/disk/full-var"},
 		},
 		{
+			name:    "a scenario's debrief.yaml selects nothing",
+			changed: []string{"scenarios/k8s/workloads/stuck-rollout/debrief.yaml", "scenarios/linux/disk/full-var/debrief.yaml"},
+		},
+		{
 			name:    "a scenario's own Markdown still counts: it is one validation",
 			changed: []string{"scenarios/linux/disk/full-var/NOTES.md"},
 			ids:     []string{"linux/disk/full-var"},
@@ -130,6 +134,7 @@ func TestSelect(t *testing.T) {
 				"internal/scorecard/scorecard.go",
 				"internal/history/history.go",
 				"internal/mock/mock.go",
+				"internal/debrief/debrief.go",
 				"internal/policy/policy_test.go",
 				"internal/grader/grader_test.go",
 				".coderabbit.yaml",
@@ -175,8 +180,9 @@ func TestSelect(t *testing.T) {
 			ids:     everyID,
 		},
 		{
-			name: "documentation beside a scenario does not widen the plan",
+			name: "documentation and debrief.yaml beside a scenario do not widen the plan",
 			changed: []string{"README.md", "docs/exam-coverage.md", "quizzes/kcsa.yaml",
+				"scenarios/k8s/workloads/stuck-rollout/debrief.yaml",
 				"scenarios/k8s/networking/observed-drop/check.sh"},
 			ids: []string{"k8s/networking/observed-drop"},
 		},

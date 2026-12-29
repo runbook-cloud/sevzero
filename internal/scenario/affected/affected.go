@@ -24,6 +24,10 @@ import (
 // scenarios install ("Add-ons" in spec/scenario-format.md).
 const AddonsDir = "_addons"
 
+// debriefFile is a scenario's post-drill debrief guide; it never enters any
+// container, cluster, or VM and cannot change how a scenario runs.
+const debriefFile = "debrief.yaml"
+
 // Scenario is what Select has to know about one scenario.
 type Scenario struct {
 	// ID is track/topic/name, which is also the scenario's directory under
@@ -73,6 +77,7 @@ var (
 		"internal/scorecard/",
 		"internal/history/",
 		"internal/mock/",
+		"internal/debrief/",
 	}
 	inertFiles = map[string]bool{
 		"LICENSE":                              true,
@@ -165,6 +170,9 @@ func Select(changed []string, root string, scenarios []Scenario) Plan {
 				addons[parts[0]+"/"+parts[2]] = true
 			}
 		case len(parts) >= 4 && !strings.HasPrefix(parts[1], "_"):
+			if len(parts) == 4 && parts[3] == debriefFile {
+				continue
+			}
 			id := strings.Join(parts[:3], "/")
 			if known[id] {
 				own[id] = true

@@ -17,10 +17,10 @@ import (
 )
 
 // BuildContext packs a scenario directory into a deterministic tar archive
-// for docker build. solution.sh and dotfiles are never included, whatever
-// depth they sit at, so a Dockerfile cannot copy the solution into the
-// image even by accident. The returned hash identifies the content, which
-// lets unchanged scenarios reuse their image.
+// for docker build. solution.sh, debrief.yaml and dotfiles are never included,
+// whatever depth they sit at, so a Dockerfile cannot copy the solution or
+// debrief guide into the image even by accident. The returned hash identifies
+// the content, which lets unchanged scenarios reuse their image.
 func BuildContext(dir string) (archive []byte, hash string, err error) {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
@@ -42,7 +42,7 @@ func BuildContext(dir string) (archive []byte, hash string, err error) {
 			}
 			return nil
 		}
-		if name == scenario.FileSolution {
+		if name == scenario.FileSolution || name == scenario.FileDebrief {
 			return nil
 		}
 		info, err := d.Info()

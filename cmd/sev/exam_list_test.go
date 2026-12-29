@@ -85,16 +85,18 @@ func TestExamCommand(t *testing.T) {
 		}
 	})
 
-	t.Run("sre practice track scorecard uses practice track wording", func(t *testing.T) {
+	t.Run("sre practice track scorecard uses practice track and solid wording", func(t *testing.T) {
 		got, err := runExam(t, scenariosDir, quizzesDir, "sre")
 		if err != nil {
 			t.Fatalf("exam sre err = %v", err)
 		}
 		for _, want := range []string{
 			"practice track sevzero-sre-v1",
+			"0 of 1 solid",
 			"of the practice track by weight",
 			"no practice material yet",
 			"Domains with no practice material yet contribute 0% until scenarios are added.",
+			"solid = passed blind, within limit, no hints, debrief >= 4/5",
 			"Next: `sev list --exam sre`",
 		} {
 			if !strings.Contains(got, want) {

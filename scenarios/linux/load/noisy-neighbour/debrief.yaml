@@ -1,0 +1,17 @@
+spec_version: 1
+model_answer: |
+  The capacity team's /usr/local/lib/ledger/wren-soak loop outlived its window
+  and kept relaunching stress-ng CPU and VM workers, starving phoenix-api and
+  pushing latency above 3x baseline. ps -ef --forest and top proved wren-soak
+  supervised stress-ng workers saturating the CPU while api.status reported
+  high ratio= values on the live phoenix-api process. Stopping wren-soak first
+  and then terminating stress-ng restores baseline latency immediately without
+  restarting phoenix-api or deleting the toolkit. Enforce finite timeouts
+  (RuntimeMaxSec= or --timeout), isolate load in cgroups, and alert on
+  out-of-window stress-ng runs.
+checklist:
+  root_cause: "wren-soak kept running past its test window in an infinite loop relaunching stress-ng CPU and VM stressors, starving phoenix-api of CPU."
+  evidence: "ps -ef --forest showed wren-soak spawning stress-ng workers saturating host CPU in top while /var/lib/ledger/status/api.status reported ratio>=3.0."
+  ruled_out: "Ruled out a phoenix-api application regression because phoenix-api kept emitting ok samples and cgroup CPU accounting attributed contention to stress-ng, not phoenix-api."
+  mitigation: "Stop the wren-soak supervisor process first so it cannot respawn workers, then terminate stress-ng while keeping the original phoenix-api process running."
+  prevention: "Cap soak runners with mandatory wall-clock timeouts (RuntimeMaxSec= or --timeout), isolate load tests via cgroups, and alert on synthetic load outside booked windows."

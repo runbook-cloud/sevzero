@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  On the worker node, /etc/systemd/system/kubelet.service.d/10-kubeadm.conf
+  pointed --config at nonexistent /var/lib/kubelet/config.yml instead of
+  /var/lib/kubelet/config.yaml, crashing kubelet so the worker turned NotReady
+  and stalled phoenix-api. kubectl get nodes showed the worker NotReady, and
+  systemctl status kubelet plus journalctl -u kubelet on the worker proved
+  kubelet failed opening config.yml while config.yaml existed. Fixing
+  --config back to /var/lib/kubelet/config.yaml and running systemctl
+  daemon-reload && systemctl restart kubelet restores Ready status and both
+  phoenix-api pods without decoy files. Manage kubelet drop-ins via config
+  management with pre-reload path checks and canary rollouts.
+checklist:
+  root_cause: "The worker node's /etc/systemd/system/kubelet.service.d/10-kubeadm.conf referenced nonexistent /var/lib/kubelet/config.yml instead of /var/lib/kubelet/config.yaml, crashing kubelet."
+  evidence: "kubectl get nodes showed the worker NotReady, and systemctl status kubelet plus journalctl -u kubelet on the worker reported failing to load /var/lib/kubelet/config.yml."
+  ruled_out: "Ruled out control-plane API, container runtime, and phoenix-api Deployment faults because kubelet failed immediately at config load; creating a decoy config.yml hides the broken unit."
+  mitigation: "Fix --config in /etc/systemd/system/kubelet.service.d/10-kubeadm.conf back to /var/lib/kubelet/config.yaml and run systemctl daemon-reload && systemctl restart kubelet."
+  prevention: "Manage kubelet drop-ins via immutable images or versioned config management with path validation before reload and canary node rollouts."

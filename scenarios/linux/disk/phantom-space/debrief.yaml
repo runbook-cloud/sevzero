@@ -1,0 +1,16 @@
+spec_version: 1
+model_answer: |
+  /var/log/ledger/audit.log was unlinked while phoenix-audit kept fd 3 open to
+  the deleted inode, so df kept climbing while du saw almost nothing and new
+  records had no path on disk. lsof +L1 or /proc/<pid>/fd proves phoenix-audit
+  holds audit.log (deleted) open, and phoenix-audit --help documents SIGHUP
+  log reopen. Sending kill -HUP to the running PID releases the unlinked inode
+  and reopens /var/log/ledger/audit.log without losing the in-memory batch.
+  Prevent recurrence with logrotate plus a postrotate SIGHUP hook and alerts
+  on deleted-open-file disk growth.
+checklist:
+  root_cause: "phoenix-audit still held fd 3 open to the unlinked /var/log/ledger/audit.log inode, pinning disk space and hiding new writes from the filesystem tree."
+  evidence: "lsof +L1 or ls -l /proc/<pid>/fd showed /var/log/ledger/audit.log (deleted) held open by phoenix-audit, and phoenix-audit --help documented SIGHUP reopen."
+  ruled_out: "Ruled out large named files under /var/log/ledger via du -sh showing near-zero usage while filesystem usage kept growing."
+  mitigation: "Send kill -HUP to the existing phoenix-audit PID without restarting it, freeing the deleted inode and reopening /var/log/ledger/audit.log."
+  prevention: "Rotate /var/log/ledger/audit.log via logrotate with a postrotate SIGHUP signal and alert on df-versus-du discrepancies or unlinked open files."

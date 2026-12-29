@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Anonymized blind session IDs (`blind-<hex>`) and strict leak isolation across Docker container/image/hostname/labels/build output, kind cluster/kubeconfig/shell env, Lima VM instance/extra disk names, `BaseEnv` (`SEV_SCENARIO_ID` omitted on non-CTF blind runs), CLI command output, `sev history`, `sev exam` scorecards, `sev review`, warm-cluster fallbacks, and shell completions until `sev check` passes or `sev reveal` is run.
   - Blind incident replay (`replay-*`) postmortem hiding in generated `docs/scenarios.md` (`hack/tools/docsgen`) and `sev list --json`.
   - Automated blind-mode leak tests across Docker, kind, VM, CLI commands, and completions, plus a repository-wide telling-word check ensuring `symptom` text never reuses identifying words from scenario IDs or titles.
+- Post-drill root-cause debrief workflow (`sev debrief [<session|scenario>]`, `internal/debrief`) and `sre` practice-track `solid` scorecard rule:
+  - Strict `debrief.yaml` schema (`spec_version: 1`, `model_answer` 40-1000 chars, five required `checklist` items 20-260 chars each, `KnownFields(true)` parsing) validated across the repository in `internal/debrief/debrief_test.go`, seeded with debrief guides for the initial batch of 20 hands-on `fix` scenarios.
+  - Interactive debrief runner asks all five fixed questions before displaying the model answer and prompting `[y/N]` self-grading (`>= 4/5` to pass), refuses unrevealed/unpassed blind runs and unpassed sessions, prints `incident` further reading when present, appends `debrief` events to `runs.jsonl`, and is prompted by `sev check` when a scenario with `debrief.yaml` passes.
+  - Excluded `debrief.yaml` from Docker build contexts alongside `solution.sh` (enforced in unit and container-hardening tests) and marked `internal/debrief/` and `scenarios/*/*/*/debrief.yaml` inert in `internal/scenario/affected` so debrief-only edits skip cluster validation.
+  - Updated `internal/scorecard` and `cmd/sev/exam.go` so `sre` (`IsTrack: true`) marks a scenario `solid` only when a single blind session passes within the time limit with zero hints or reveal before passing and records a `>= 4/5` debrief on that same session; certification exam rules remain unchanged.
 
 ### Changed
 

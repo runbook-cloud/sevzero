@@ -1,0 +1,17 @@
+spec_version: 1
+model_answer: |
+  One of five identical wren-agent pods in ledger had /var/run/wren/legacy-export
+  enabled at runtime and kept calling retired port 9090 on phoenix-archive in
+  ledger-db, where NetworkPolicy archive-ports dropped every attempt. Because
+  all five pods logged identically, hubble observe --verdict DROPPED --to-port
+  9090 on ds/cilium named the single offending source pod. Deleting only that
+  pod lets Deployment wren-agent replace it cleanly while leaving the four
+  healthy long-running pods and NetworkPolicy archive-ports untouched. Remove
+  retired port code and runtime flag files from images and alert on per-pod
+  Hubble drop spikes.
+checklist:
+  root_cause: "One of five wren-agent pods had /var/run/wren/legacy-export enabled at runtime and kept calling retired port 9090 on phoenix-archive, triggering archive-ports NetworkPolicy drops."
+  evidence: "hubble observe --verdict DROPPED --to-port 9090 via ds/cilium named the single wren-agent pod sourcing every dropped connection to port 9090."
+  ruled_out: "Ruled out a Deployment-wide bug or overly strict NetworkPolicy because four peers never hit 9090 and port 9090 is retired; rollout restart would unnecessarily disrupt all five pods."
+  mitigation: "Delete only the single offending wren-agent pod identified by Hubble so the Deployment recreates a clean replacement while keeping the four healthy pods running."
+  prevention: "Remove retired endpoint code and runtime flag files from images, lock down container write paths, and alert on Hubble policy-drop metrics broken down by source pod."

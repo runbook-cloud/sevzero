@@ -11,11 +11,12 @@ A scenario lives at `scenarios/<track>/<topic>/<name>/`, where the directory pat
 | `check.sh` | all | Shell grader. Exit `0` pass, `1` fail. Required unless `checks.yaml` is present. |
 | `checks.yaml` | all | Declarative Go grader (`internal/grader`). Can replace or complement `check.sh`. |
 | `solution.sh` | all | Reference fix used only by `sev validate`. Never copied into the environment. |
+| `debrief.yaml` | all | Optional root-cause debrief guide (model answer and 5-point checklist) used by `sev debrief`. Never copied into the environment. |
 | `Dockerfile` | linux | Builds the scenario image. Must set a non-root `USER` and provide `bash`. |
 | `cluster.yaml` | k8s | kind cluster config. Pin the node image by digest. |
 | `manifests/` | k8s | Kubernetes manifests applied by `setup.sh`. |
 
-On the `linux` track, other files in the directory enter the Docker build context except `solution.sh` and dotfiles, which are always excluded (`COPY solution.sh` fails the build).
+On the `linux` track, other files in the directory enter the Docker build context except `solution.sh`, `debrief.yaml`, and dotfiles, which are always excluded (`COPY solution.sh` and `COPY debrief.yaml` fail the build). On `k8s` (`kind`) and `vm` runtimes, `debrief.yaml` is likewise never copied into clusters or VMs.
 
 ## scenario.yaml
 
@@ -78,6 +79,26 @@ To avoid spoilers, `sev start` never prints `incident.summary` or `incident.sour
 
 During an unrevealed blind drill, `sev` masks the scenario identity (and holds `fidelity_note` text, printing only a neutral non-native fidelity label) across session IDs (`blind-<hex>`), container/cluster/VM names, hostnames, environment variables (`SEV_SCENARIO_ID` is omitted for non-CTF blind runs), CLI output, `sev history`, `sev exam` scorecards, and shell completions until `sev check` passes or the trainee runs `sev reveal`.
 
+### Debrief guide (`debrief.yaml`)
+
+`debrief.yaml` is an optional co-located guide read by `sev debrief` after a session has passed `sev check` (or been revealed with `sev reveal`). It is validated strictly in Go (`internal/debrief`, rejecting unknown keys) rather than copied into any sandbox:
+
+```yaml
+spec_version: 1
+model_answer: |                       # required, 40-1000 chars
+  Concise summary of the failure mechanism, proof, mitigation, and prevention.
+checklist:                            # all five fields required, 20-260 chars each
+  root_cause: "What broke and why."
+  evidence: "Which commands or outputs proved the root cause."
+  ruled_out: "What alternative hypotheses were eliminated and how."
+  mitigation: "Fastest safe action to contain production impact."
+  prevention: "Engineering change or guard that prevents recurrence."
+```
+
+`sev debrief [<session|scenario>]` asks five fixed questions in order (root cause, evidence, ruled-out causes, fastest production mitigation, and prevention) before showing `model_answer` or any checklist point. After all five answers are entered, it prints `Model answer:`, prompts `[y/N]` self-grading across the five checklist items (`0` to `5` points; `4/5` or higher passes), prints `incident` further reading if present, and appends a `debrief` event to `runs.jsonl`. Unrevealed blind drills and unpassed sessions are refused so active runs are never spoiled.
+
+For the `sre` practice track (`IsTrack: true`), `sev exam sre` marks a scenario `solid` (`[x]`) only when a single `SessionID` has: (1) `Blind == true`, (2) zero `hint` or `reveal` events before the passing `check`, (3) a `check` with `Passed && WithinLimit`, and (4) a `debrief` event on that same `SessionID` with `Passed == true` (`>= 4/5`).
+
 ### Exam tags
 
 `exams` lists `exam/domain` references where `exam` is one of the certification curricula (`kcna`, `kcsa`, `cka`, `ckad`, `cks`, `ckne`, `lfcs`) or a non-certification practice track (`sre`), and `domain` is the lowercase-dashed heading (e.g. `ckne/service-networking-and-dns`, `lfcs/essential-commands`, `sre/linux-troubleshooting`). Valid values live in `internal/exam`; `sev` rejects unknown tags, duplicates, and more than six entries. `sev list --exam` filters on tags and `sev exam` weights results by them. Tag only domains whose competencies the scenario exercises (name the competency in the PR); tags are an index, not a filing rule. Update [docs/exam-coverage.md](../docs/exam-coverage.md) alongside the scenario.
@@ -86,7 +107,7 @@ During an unrevealed blind drill, `sev` masks the scenario identity (and holds `
 
 1. `sev start <scenario>` prints the brief, security baseline, and declared privileges, provisions the environment, runs `setup.sh`, and opens a shell (`--no-shell` skips it).
 2. `sev shell` re-attaches. On `k8s`, `sev shell --node <node>` attaches directly to a kind node container (exact name or role suffix such as `worker`, `control-plane3`) for node-level faults. `sev hint` reveals the next hint.
-3. `sev check` runs `check.sh` (repeatable). For `ctf`, pass `--flag sev{...}`.
+3. `sev check` runs `check.sh` (repeatable). For `ctf`, pass `--flag sev{...}`. When a scenario with `debrief.yaml` passes, `sev check` prompts `sev debrief` to record a post-drill root-cause debrief.
 4. `sev stop` tears down the environment.
 
 `sev validate <scenario>` enforces the CI loop: `start` -> `check.sh` fails -> `solution.sh` succeeds -> `check.sh` passes -> `stop`. For `ctf`, the first check runs without a flag and the final check receives the flag printed by `solution.sh`.

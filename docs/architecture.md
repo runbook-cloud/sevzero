@@ -9,7 +9,7 @@ Status: accepted. High-level architecture and key milestones of `sevzero`.
 behavior.
 
 ```text
-cmd/sev/                    CLI entry points (start, shell, check, hint, stop, exam, quiz, mock, history, review, init, doctor, validate)
+cmd/sev/                    CLI entry points (start, shell, check, hint, reveal, debrief, stop, exam, quiz, mock, history, review, init, doctor, validate)
   ├── internal/scenario/    scenario.yaml loader, JSON schema checks, affected-path planner, validation runner
   ├── internal/policy/      hardened Linux container baseline (non-root, drop ALL caps, no-new-privileges, --network none, resource caps)
   ├── internal/runtime/     Runtime interface
@@ -19,8 +19,9 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
   ├── internal/session/     session state, countdown clock, shell transcripts (script(1)), runs.jsonl persistence
   ├── internal/exam/        curriculum registry (KCNA, KCSA, CKA, CKAD, CKS, CKNE, LFCS) and non-certification practice tracks (sre) with domain weights
   ├── internal/quiz/        YAML multiple-choice question bank loader and interactive ask loop
-  ├── internal/scorecard/   domain coverage and practice readiness calculation from runs.jsonl
-  ├── internal/mock/        timed exam sittings and mixed SRE interview playlists (--short, --warm, --role)
+  ├── internal/debrief/     strict debrief.yaml loader and interactive 5-question root-cause debrief runner (inert for CI scenario selection)
+  ├── internal/scorecard/   domain coverage and practice readiness calculation from runs.jsonl (including sre solid rule)
+  ├── internal/mock/        timed exam sittings and mixed SRE interview playlists (--short, --warm, --role, --blind)
   └── internal/history/     run analytics and sev review post-mortem transcript summaries
 ```
 
@@ -31,10 +32,10 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
    `scenario.yaml` metadata, and enforces privilege declarations (`network`,
    `root`).
 2. **Provisioning (`internal/runtime` + `internal/policy`):**
-   - **Linux:** Builds the scenario image (excluding `solution.sh` from the
-     build context), creates a hardened container via `internal/policy`, and
-     streams `setup.sh` over stdin to `bash -s` with a host-generated
-     `SEV_NONCE`.
+   - **Linux:** Builds the scenario image (excluding `solution.sh` and
+     `debrief.yaml` from the build context), creates a hardened container via
+     `internal/policy`, and streams `setup.sh` over stdin to `bash -s` with a
+     host-generated `SEV_NONCE`.
    - **Kubernetes:** Creates a throwaway `kind` cluster with a session-private
      kubeconfig under `~/.sevzero/sessions/<id>/kubeconfig` (never touching
      `~/.kube/config`) and runs `setup.sh` against that kubeconfig.
@@ -59,11 +60,12 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
   hands-on track registered in `internal/exam` (`IsTrack: true`) and kept
   separate from certification tables, pass-mark lines, and zero-argument
   `sev next` recommendations.
-- **Interview and on-call drills:** timed mixed drills (`sev mock interview`),
-  transcript post-mortems, and runbook export (`sev review`), with planned
-  additions for blind-mode troubleshooting, post-pass structured debriefs,
-  incident response workflows (`sev incident`), and concept/command recall
-  drills (`sev explain`).
+- **Interview and on-call drills:** blind-mode troubleshooting (`sev start
+  --blind`, `sev reveal`, `sev mock interview --blind`), post-pass structured
+  root-cause debriefs (`sev debrief`) tied to the `sre` `solid` scorecard rule,
+  timed mixed drills (`sev mock interview`), transcript post-mortems, and
+  runbook export (`sev review`), with planned additions for incident response
+  workflows (`sev incident`) and concept/command recall drills (`sev explain`).
 
 Across all workflows, `sevzero` stays strictly local and read-isolated from
 live infrastructure: it never touches `~/.kube/config` or production hosts,

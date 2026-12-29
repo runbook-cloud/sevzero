@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  phoenix-web resolved *.rates.partner.internal under Kubernetes default
+  ndots:5, expanding each lookup across cluster search domains into NXDOMAIN
+  floods that filled CoreDNS's denial cache and repeatedly OOMKilled the single
+  24Mi CoreDNS pod, breaking DNS for phoenix-web and bystander phoenix-worker.
+  Describing CoreDNS pods proved OOMKilled at 24Mi while /etc/resolv.conf in
+  phoenix-web confirmed ndots:5. First raise CoreDNS to 2 replicas and a
+  bounded memory limit (e.g., 170Mi) to stabilize cluster DNS, then set
+  dnsConfig ndots:2 (or 1) on deploy/phoenix-web without hostAliases. Use low
+  ndots or trailing-dot FQDNs, run redundant CoreDNS, and alert on NXDOMAIN
+  and memory pressure.
+checklist:
+  root_cause: "Default ndots:5 on phoenix-web amplified multi-label *.rates.partner.internal lookups into NXDOMAIN floods that OOMKilled a single 24Mi-limited CoreDNS replica."
+  evidence: "kubectl describe on CoreDNS pods showed OOMKilled at limits.memory 24Mi while phoenix-web's /etc/resolv.conf showed ndots:5 and both web and worker logged DNS failures."
+  ruled_out: "Ruled out broken phoenix-api endpoints or Corefile misconfiguration by verifying phoenix-api readiness and Corefile zones, and confirming raising memory alone leaves amplification active."
+  mitigation: "Scale deploy/coredns to 2 replicas with a bounded memory limit (e.g., 170Mi) to stabilize cluster DNS, then set dnsConfig ndots to 2 or 1 on deploy/phoenix-web."
+  prevention: "Set low ndots or trailing-dot FQDNs on high-QPS workloads, deploy redundant bounded CoreDNS with NodeLocal DNSCache, and alert on CoreDNS NXDOMAIN surges and OOMs."

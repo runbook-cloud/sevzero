@@ -118,7 +118,12 @@ func (c *Card) Readiness() float64 {
 
 // Build computes the card. bank may be nil.
 func Build(e *exam.Exam, specs []*scenario.Spec, bank *quiz.Bank, records []session.Record) *Card {
-	scenarioState := scenarioStates(records)
+	var scenarioState map[string]State
+	if e.IsTrack {
+		scenarioState = trackScenarioStates(records)
+	} else {
+		scenarioState = scenarioStates(records)
+	}
 	answerState := answerStates(e.ID, records)
 
 	card := &Card{Exam: e}
@@ -182,6 +187,56 @@ func scenarioStates(records []session.Record) map[string]State {
 				states[r.ScenarioID] = Clean
 			case states[r.ScenarioID] != Clean:
 				states[r.ScenarioID] = Tried
+			}
+		}
+	}
+	return states
+}
+
+// trackScenarioStates implements the "solid" rule for practice tracks
+// (e.IsTrack, e.g. sre): a scenario reaches Clean only when ONE SessionID has
+// (1) Blind == true, (2) zero "hint" and zero "reveal" events before the
+// passing "check", (3) a "check" with Passed && WithinLimit, and (4) a
+// "debrief" on that same SessionID with Passed == true (>= 4/5). Unrevealed
+// blind-mode failures remain hidden until that session passes or is revealed.
+func trackScenarioStates(records []session.Record) map[string]State {
+	revealed := map[string]bool{}
+	for _, r := range records {
+		if r.Event == "reveal" || (r.Event == "check" && r.Passed != nil && *r.Passed) {
+			revealed[r.SessionID] = true
+		}
+	}
+	states := map[string]State{}
+	tainted := map[string]bool{}
+	cleanBlindPass := map[string]string{} // SessionID -> ScenarioID
+	for _, r := range records {
+		switch r.Event {
+		case "hint", "reveal":
+			if r.SessionID != "" {
+				tainted[r.SessionID] = true
+			}
+		case "check":
+			if strings.HasPrefix(r.ScenarioID, "quiz/") {
+				continue
+			}
+			if r.Blind && !revealed[r.SessionID] {
+				continue
+			}
+			if states[r.ScenarioID] != Clean {
+				states[r.ScenarioID] = Tried
+			}
+			if r.SessionID != "" && r.Blind &&
+				r.Passed != nil && *r.Passed &&
+				r.WithinLimit != nil && *r.WithinLimit &&
+				!tainted[r.SessionID] {
+				cleanBlindPass[r.SessionID] = r.ScenarioID
+			}
+		case "debrief":
+			if r.SessionID == "" || r.Passed == nil || !*r.Passed {
+				continue
+			}
+			if scID, ok := cleanBlindPass[r.SessionID]; ok && scID == r.ScenarioID {
+				states[scID] = Clean
 			}
 		}
 	}

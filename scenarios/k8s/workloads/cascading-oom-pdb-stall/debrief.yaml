@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  Two faults affected ledger: deploy/phoenix-api had an 8Mi memory limit that
+  pushed both replicas into OOMKilled CrashLoopBackOff (breaking phoenix-web
+  calls), and pdb/phoenix-api-pdb set minAvailable: 2 on 2 replicas so
+  disruptionsAllowed stayed at 0 and blocked cluster drains. kubectl describe
+  on phoenix-api pods proved OOMKilled at 8Mi limits, while kubectl get pdb
+  phoenix-api-pdb confirmed minAvailable: 2 with disruptionsAllowed: 0.
+  Patching deploy/phoenix-api to a bounded limit (e.g., 32Mi request, 128Mi
+  limit) and pdb/phoenix-api-pdb to minAvailable: 1 restores HTTP 200 traffic
+  and safe drains. Size limits from load tests and reject PDBs where
+  minAvailable >= replicas in CI/admission control.
+checklist:
+  root_cause: "deploy/phoenix-api had an 8Mi memory limit causing OOMKilled CrashLoopBackOff, and pdb/phoenix-api-pdb set minAvailable: 2 on 2 replicas, locking disruptionsAllowed at 0."
+  evidence: "kubectl describe on phoenix-api pods showed OOMKilled at 8Mi limits, and kubectl get pdb phoenix-api-pdb showed minAvailable: 2 with expectedPods: 2 and disruptionsAllowed: 0."
+  ruled_out: "Ruled out fixing only memory or only the PDB because both leave one fault active, and ruled out deleting the PDB or removing memory limits as unsafe production shortcuts."
+  mitigation: "Patch deploy/phoenix-api with a bounded memory limit (64Mi-512Mi, e.g., 128Mi) and patch pdb/phoenix-api-pdb to minAvailable: 1 (or maxUnavailable: 1) in place."
+  prevention: "Size memory limits from realistic load tests and enforce CI/admission policies blocking PDBs where minAvailable equals or exceeds Deployment replicas."

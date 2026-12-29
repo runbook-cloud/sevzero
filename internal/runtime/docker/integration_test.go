@@ -55,10 +55,11 @@ type: fix
 hints:
   - There is nothing to fix here.
 `,
-		"Dockerfile":  "FROM debian:13-slim\nRUN useradd --create-home --uid 1000 sev\nUSER sev\n",
-		"setup.sh":    "#!/usr/bin/env bash\necho \"setup ran as $(id -un) with nonce ${SEV_NONCE}\"\n",
-		"check.sh":    "#!/usr/bin/env bash\necho 'FAIL: fixture always fails'\nexit 1\n",
-		"solution.sh": "#!/usr/bin/env bash\necho 'this file must never enter the container'\n",
+		"Dockerfile":   "FROM debian:13-slim\nRUN useradd --create-home --uid 1000 sev\nCOPY . /context/\nUSER sev\n",
+		"setup.sh":     "#!/usr/bin/env bash\necho \"setup ran as $(id -un) with nonce ${SEV_NONCE}\"\n",
+		"check.sh":     "#!/usr/bin/env bash\necho 'FAIL: fixture always fails'\nexit 1\n",
+		"solution.sh":  "#!/usr/bin/env bash\necho 'this file must never enter the container'\n",
+		"debrief.yaml": "spec_version: 1\nmodel_answer: this file must never enter the container\n",
 	})
 	spec, err := scenario.Load(dir)
 	if err != nil {
@@ -113,9 +114,13 @@ func TestContainerIsHardened(t *testing.T) {
 		t.Errorf("network interfaces = %v, want [lo]", ifaces)
 	}
 
-	// solution.sh never reaches the environment.
-	if found := strings.TrimSpace(run("find / -name solution.sh 2>/dev/null; true").Stdout); found != "" {
-		t.Errorf("solution.sh is present in the container at %s", found)
+	// Build context copies permitted scenario files (e.g. scenario.yaml) into
+	// /context/, while solution.sh and debrief.yaml never reach the environment.
+	if res := run("test -f /context/scenario.yaml"); res.ExitCode != 0 {
+		t.Errorf("/context/scenario.yaml missing from container (COPY . /context/ did not take effect): %+v", res)
+	}
+	if found := strings.TrimSpace(run("find / -name solution.sh -o -name debrief.yaml 2>/dev/null; true").Stdout); found != "" {
+		t.Errorf("solution.sh or debrief.yaml is present in the container at %s", found)
 	}
 
 	// Scripts get the SEV_* environment, split streams and real exit codes.

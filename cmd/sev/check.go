@@ -98,6 +98,9 @@ to keep is intact.`,
 				if sess.Blind && spec.Incident != nil {
 					fmt.Fprint(a.out, history.FormatFurtherReading(spec.Incident.SourceURL, spec.Incident.Summary))
 				}
+				if spec.HasFile(scenario.FileDebrief) {
+					fmt.Fprintf(a.out, "Run 'sev debrief %s' to record your root-cause debrief.\n", sess.ID)
+				}
 				return nil
 			}
 			switch spec.Type {
