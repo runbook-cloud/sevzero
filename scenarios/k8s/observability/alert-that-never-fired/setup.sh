@@ -79,13 +79,11 @@ prom_uid=$(k -n monitoring get deploy prometheus -o jsonpath='{.metadata.uid}')
 am_uid=$(k -n monitoring get deploy alertmanager -o jsonpath='{.metadata.uid}')
 
 k annotate ns ledger --overwrite \
-  "sevzero.dev/nonce=${SEV_NONCE}" \
   "sevzero.dev/api-uid-hash=$(hash_uid "$api_uid")" \
   "sevzero.dev/web-uid-hash=$(hash_uid "$web_uid")" >/dev/null \
   || die "could not annotate namespace ledger"
 
 k annotate ns monitoring --overwrite \
-  "sevzero.dev/nonce=${SEV_NONCE}" \
   "sevzero.dev/pager-uid-hash=$(hash_uid "$pager_uid")" \
   "sevzero.dev/prom-uid-hash=$(hash_uid "$prom_uid")" \
   "sevzero.dev/am-uid-hash=$(hash_uid "$am_uid")" >/dev/null \

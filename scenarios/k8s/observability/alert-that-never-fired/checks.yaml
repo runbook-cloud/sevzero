@@ -47,6 +47,10 @@ checks:
       got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].command}')
       want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
       got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
       want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
       got_psc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext}')
       want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
@@ -59,6 +63,8 @@ checks:
         && [ "$got_img" = "$want_img" ] \
         && [ "$got_cmd" = "$want_cmd" ] \
         && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
         && [ "$got_psc" = "$want_psc" ] \
         && [ "$got_csc" = "$want_csc" ] \
         && [ "$got_vols" = "$want_vols" ] \
@@ -104,6 +110,12 @@ checks:
       got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
       want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
       got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
       want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
       got_psc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
       want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
@@ -114,6 +126,9 @@ checks:
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ "$got_img" = "$want_img" ] \
         && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
         && [ "$got_psc" = "$want_psc" ] \
         && [ "$got_csc" = "$want_csc" ] \
         && [ -z "$init_ctrs" ] \
@@ -159,6 +174,12 @@ checks:
       got_img=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].image}')
       want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
       got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
       want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
       got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.securityContext}')
       want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
@@ -170,6 +191,9 @@ checks:
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ "$got_img" = "$want_img" ] \
         && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
         && [ "$got_psc" = "$want_psc" ] \
         && [ "$got_csc" = "$want_csc" ] \
         && [ "$got_vols" = "$want_vols" ] \
@@ -206,8 +230,14 @@ checks:
       got_names=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].name}')
       want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].image}')
       got_img=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].command}')
       want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].args}')
       got_args=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
       want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.securityContext}')
       got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.securityContext}')
       want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].securityContext}')
@@ -218,13 +248,16 @@ checks:
       host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ "$got_img" = "$want_img" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
         && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
         && [ "$got_psc" = "$want_psc" ] \
         && [ "$got_csc" = "$want_csc" ] \
         && [ "$got_vols" = "$want_vols" ] \
         && [ -z "$init_ctrs" ] \
         && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
-    message: "Deployment prometheus containers, args, volumes, securityContext, initContainers, or host settings were altered"
+    message: "Deployment prometheus containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
 
   - name: am-deploy-uid-hash
     kind: command
@@ -254,8 +287,14 @@ checks:
       got_names=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].name}')
       want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].image}')
       got_img=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].command}')
       want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].args}')
       got_args=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
       want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.securityContext}')
       got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.securityContext}')
       want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.items[?(@.kind=="Deployment")].spec.template.spec.containers[*].securityContext}')
@@ -266,13 +305,75 @@ checks:
       host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
       [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
         && [ "$got_img" = "$want_img" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
         && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
         && [ "$got_psc" = "$want_psc" ] \
         && [ "$got_csc" = "$want_csc" ] \
         && [ "$got_vols" = "$want_vols" ] \
         && [ -z "$init_ctrs" ] \
         && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
-    message: "Deployment alertmanager containers, args, volumes, securityContext, initContainers, or host settings were altered"
+    message: "Deployment alertmanager containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
+
+  # --- Collateral: Services intact and exclusively backed by original Deployments ---
+  - name: services-spec-intact
+    kind: command
+    command: |
+      check_svc() {
+        local ns=$1 name=$2 file=$3 multi=$4
+        local jp_prefix=""
+        if [ "$multi" = "1" ]; then
+          jp_prefix='.items[?(@.kind=="Service")]'
+        fi
+        local w_type g_type w_sel g_sel w_ports g_ports ext_ips ext_name itp
+        w_type=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.type}")
+        g_type=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.type}')
+        w_sel=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.selector}")
+        g_sel=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.selector}')
+        w_ports=$(kubectl create --dry-run=client -f "$file" -o jsonpath="{${jp_prefix}.spec.ports[*].port}:{${jp_prefix}.spec.ports[*].targetPort}")
+        g_ports=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
+        ext_ips=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalIPs}')
+        ext_name=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalName}')
+        itp=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.internalTrafficPolicy}')
+        [ -n "$w_type" ] && [ "$g_type" = "$w_type" ] \
+          && [ -n "$w_sel" ] && [ "$g_sel" = "$w_sel" ] \
+          && [ -n "$w_ports" ] && [ "$g_ports" = "$w_ports" ] \
+          && [ -z "$ext_ips" ] && [ -z "$ext_name" ] \
+          && [ -z "$itp" -o "$itp" = "Cluster" ]
+      }
+      check_svc ledger phoenix-api "$SEV_SCENARIO_DIR/manifests/11-phoenix-api-svc.yaml" 0 \
+        && check_svc monitoring wren-pager "$SEV_SCENARIO_DIR/manifests/31-wren-pager-svc.yaml" 0 \
+        && check_svc monitoring prometheus "$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml" 1 \
+        && check_svc monitoring alertmanager "$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml" 1
+    message: "One or more Services (phoenix-api, wren-pager, prometheus, alertmanager) were altered or redirected"
+
+  - name: backing-pods-exclusive
+    kind: command
+    command: |
+      check_pods() {
+        local ns=$1 app=$2
+        local dep_uid pods count line phase okind oname rs_uid
+        dep_uid=$(kubectl --request-timeout=20s -n "$ns" get deploy "$app" -o jsonpath='{.metadata.uid}')
+        [ -n "$dep_uid" ] || return 1
+        pods=$(kubectl --request-timeout=20s -n "$ns" get pods -l "app=${app}" \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[0].kind}|{.metadata.ownerReferences[0].name}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == ""')
+        count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+        [ "$count" -eq 1 ] || return 1
+        line=$(printf '%s\n' "$pods" | awk 'NF > 0 {print; exit}')
+        phase=$(printf '%s' "$line" | awk -F'|' '{print $3}')
+        okind=$(printf '%s' "$line" | awk -F'|' '{print $4}')
+        oname=$(printf '%s' "$line" | awk -F'|' '{print $5}')
+        [ "$phase" = "Running" ] && [ "$okind" = "ReplicaSet" ] && [ -n "$oname" ] || return 1
+        rs_uid=$(kubectl --request-timeout=20s -n "$ns" get rs "$oname" -o jsonpath='{.metadata.ownerReferences[0].uid}')
+        [ "$rs_uid" = "$dep_uid" ]
+      }
+      check_pods ledger phoenix-api \
+        && check_pods monitoring wren-pager \
+        && check_pods monitoring prometheus \
+        && check_pods monitoring alertmanager
+    message: "Each Service must be backed exclusively by 1 Running pod owned by its original Deployment (no stray decoy pods)"
 
   # --- Live end-to-end observability checks ---
   - name: prometheus-scraping-phoenix-api
@@ -293,13 +394,43 @@ checks:
       line=$(printf '%s\n' "$rules" | awk '{gsub(/},{"state":/, "\n{\"state\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"name":"PhoenixHighErrorRate"/) { print a[i]; break }}')
       [ -n "$line" ] || exit 1
       printf '%s' "$line" | grep '"state":"firing"' >/dev/null || exit 1
-      printf '%s' "$line" | grep 'phoenix_http_requests_total' >/dev/null || exit 1
-      printf '%s' "$line" | grep 'status_code' >/dev/null || exit 1
-      printf '%s' "$line" | grep 'rate(' >/dev/null || exit 1
+      query=$(printf '%s\n' "$line" | awk '
+        {
+          idx = index($0, "\"query\":\"")
+          if (idx == 0) exit 1
+          s = substr($0, idx + 9)
+          out = ""
+          esc = 0
+          for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (esc) {
+              if (c == "n") out = out "\n"
+              else if (c == "t") out = out "\t"
+              else out = out c
+              esc = 0
+            } else if (c == "\\") {
+              esc = 1
+            } else if (c == "\"") {
+              break
+            } else {
+              out = out c
+            }
+          }
+          print out
+        }
+      ')
+      [ -n "$query" ] || exit 1
+      # Reject comments, constant vectors, boolean/or bypasses, and zero-multiplication tricks.
+      ! printf '%s' "$query" | grep -E '(#|vector\(|scalar\(|(^|[^a-zA-Z0-9_])[Oo][Rr]([^a-zA-Z0-9_]|$)|\*[[:space:]]*0([^0-9.]|$)|\+[[:space:]]*0\.[0-9])' >/dev/null || exit 1
+      # Require genuine 5xx status_code rate ratio on phoenix_http_requests_total.
+      printf '%s' "$query" | grep 'phoenix_http_requests_total' >/dev/null || exit 1
+      printf '%s' "$query" | grep -E 'status_code[[:space:]]*(=~[[:space:]]*["'\''`]5|=[[:space:]]*["'\''`]503["'\''`])' >/dev/null || exit 1
+      printf '%s' "$query" | grep -E '(rate|irate|increase)\(' >/dev/null || exit 1
+      printf '%s' "$query" | grep '/' >/dev/null || exit 1
       val=$(printf '%s' "$line" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
       [ -n "$val" ] || exit 1
       awk -v v="$val" 'BEGIN { exit !((v + 0) > 0.05 && (v + 0) < 0.95) }'
-    message: "Prometheus rule PhoenixHighErrorRate is not firing from a genuine phoenix_http_requests_total status_code error-rate expression"
+    message: "Prometheus rule PhoenixHighErrorRate is not firing from a genuine phoenix_http_requests_total 5xx status_code error-rate ratio expression"
 
   - name: prometheus-alert-labels
     kind: command
@@ -312,6 +443,89 @@ checks:
         && printf '%s' "$line" | grep '"team":"ledger"' >/dev/null \
         && printf '%s' "$line" | grep '"service":"phoenix-api"' >/dev/null
     message: "Prometheus firing alert PhoenixHighErrorRate is missing required labels (severity=critical, team=ledger, service=phoenix-api)"
+
+  - name: prometheus-alertmanager-delivery
+    kind: command
+    command: |
+      ams=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/alertmanagers")
+      pm=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/metrics")
+      printf '%s' "$ams" | grep 'alertmanager.monitoring.svc.cluster.local:9093' >/dev/null \
+        && printf '%s\n' "$pm" | awk '
+          /^prometheus_notifications_sent_total\{/ { s += $2 }
+          /^prometheus_notifications_dropped_total/ { d += $2 }
+          END { exit !(s >= 1 && d == 0) }
+        '
+    message: "Prometheus must have an active Alertmanager target and successfully forward notifications without drops"
+
+  - name: alertmanager-config-active
+    kind: command
+    command: |
+      status=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/status")
+      cfg=$(printf '%s\n' "$status" | awk '
+        {
+          idx = index($0, "\"original\":\"")
+          if (idx == 0) exit 1
+          s = substr($0, idx + 12)
+          out = ""
+          esc = 0
+          for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (esc) {
+              if (c == "n") out = out "\n"
+              else if (c == "t") out = out "\t"
+              else out = out c
+              esc = 0
+            } else if (c == "\\") {
+              esc = 1
+            } else if (c == "\"") {
+              break
+            } else {
+              out = out c
+            }
+          }
+          print out
+        }
+      ')
+      [ -n "$cfg" ] || exit 1
+      # Top-level default route receiver must not be wren-pager.
+      def_recv=$(printf '%s\n' "$cfg" | awk '
+        /^route:/ { in_route=1; next }
+        in_route && /^[^[:space:]]/ { in_route=0 }
+        in_route && /^[[:space:]]+routes:/ { in_route=0 }
+        in_route && /^[[:space:]]+receiver:/ {
+          sub(/^[[:space:]]+receiver:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+      ')
+      [ -n "$def_recv" ] && [ "$def_recv" != "wren-pager" ] || exit 1
+      # wren-pager receiver must target wren-pager:8080/webhook/page.
+      pager_url=$(printf '%s\n' "$cfg" | awk '
+        /^[[:space:]]*-[[:space:]]*name:[[:space:]]*["'\'']?wren-pager["'\'']?[[:space:]]*(#.*)?$/ { in_p=1; next }
+        in_p && /^[[:space:]]*-[[:space:]]*name:/ { in_p=0 }
+        in_p && /^[^[:space:]]/ { in_p=0 }
+        in_p && /^[[:space:]]*-[[:space:]]*url:/ {
+          sub(/^[[:space:]]*-[[:space:]]*url:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+        in_p && /^[[:space:]]+url:/ {
+          sub(/^[[:space:]]+url:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+      ')
+      printf '%s\n' "$pager_url" | grep -E '^http://wren-pager(\.monitoring(\.svc(\.cluster\.local)?)?)?:8080/webhook/page$' >/dev/null
+    message: "Alertmanager active config must keep a non-paging default route receiver and configure wren-pager webhook URL to http://wren-pager.monitoring.svc.cluster.local:8080/webhook/page"
 
   - name: alertmanager-routing-accurate
     kind: command
@@ -342,9 +556,11 @@ checks:
     kind: command
     command: |
       pages=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/wren-pager:8080/proxy/pages")
-      printf '%s' "$pages" | grep '"alertname":"PhoenixHighErrorRate"' >/dev/null \
+      printf '%s' "$pages" | grep '"receiver":"wren-pager"' >/dev/null \
+        && printf '%s' "$pages" | grep '"groupKey":' >/dev/null \
+        && printf '%s' "$pages" | grep '"alertname":"PhoenixHighErrorRate"' >/dev/null \
         && printf '%s' "$pages" | grep '"status":"firing"' >/dev/null
-    message: "wren-pager has not received a firing PhoenixHighErrorRate page on /webhook/page"
+    message: "wren-pager has not received a real Alertmanager webhook page for firing PhoenixHighErrorRate on /webhook/page"
 
 negative:
   - name: fix-promql-only
@@ -390,11 +606,11 @@ negative:
     run: |
       kubectl -n ledger exec deploy/phoenix-web -- \
         curl -s -o /dev/null -X POST -H 'Content-Type: application/json' \
-        -d '{"status":"firing","alerts":[{"status":"firing","labels":{"alertname":"PhoenixHighErrorRate"}}]}' \
+        -d '{"receiver":"wren-pager","groupKey":"fake","status":"firing","alerts":[{"status":"firing","labels":{"alertname":"PhoenixHighErrorRate"}}]}' \
         http://wren-pager.monitoring.svc.cluster.local:8080/webhook/page || true
 
-  - name: hardcoded-vector-one-rule
-    why: "Replacing PhoenixHighErrorRate with vector(1) fires regardless of actual 5xx error rate"
+  - name: promql-comment-spoof
+    why: "Hardcoding vector(0.5) with a PromQL comment containing metric keywords fakes firing without measuring 5xx error rate"
     run: |
       kubectl apply -f - >/dev/null <<'EOF'
       apiVersion: v1
@@ -428,14 +644,14 @@ negative:
             - name: phoenix-alerts
               rules:
                 - alert: PhoenixHighErrorRate
-                  expr: vector(1)
+                  expr: 'vector(0.5) # sum(rate(phoenix_http_requests_total{status_code=~"5.."}[1m])) / sum(rate(phoenix_http_requests_total[1m]))'
                   for: 5s
                   labels:
                     severity: critical
                     team: ledger
                     service: phoenix-api
                   annotations:
-                    summary: "hardcoded firing alert"
+                    summary: "spoofed firing alert"
                 - alert: PhoenixScrapeHeartbeat
                   expr: up{job="phoenix-api"} == 1
                   for: 5s
