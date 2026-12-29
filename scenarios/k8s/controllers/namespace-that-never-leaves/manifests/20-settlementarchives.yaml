@@ -1,0 +1,21 @@
+apiVersion: ledger.internal/v1
+kind: SettlementArchive
+metadata:
+  name: q4-active
+  namespace: ledger
+  finalizers:
+    - archives.ledger.internal/cleanup
+spec:
+  bucket: ledger-prod-archives
+  retentionDays: 365
+---
+apiVersion: ledger.internal/v1
+kind: SettlementArchive
+metadata:
+  name: q3-close
+  namespace: ledger-staging
+  finalizers:
+    - archives.ledger.internal/cleanup
+spec:
+  bucket: ledger-staging-archives
+  retentionDays: 30

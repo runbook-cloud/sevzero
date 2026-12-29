@@ -1,0 +1,20 @@
+spec_version: 1
+model_answer: |
+  Namespace ledger-staging stayed stuck in Terminating because two blockers
+  prevented kube-controller-manager's namespace controller from completing
+  deletion. First, stale aggregated APIService v1alpha1.legacy.wren.internal
+  pointed to a non-existent Service wren/wren-legacy-metrics, causing
+  NamespaceDeletionDiscoveryFailure. Second, SettlementArchive/q3-close in
+  ledger-staging carried finalizer archives.ledger.internal/cleanup, and
+  ClusterRole/wren-archiver lacked patch permission on settlementarchives,
+  causing HTTP 403 errors in wren-archiver logs and NamespaceFinalizersRemaining.
+  Deleting the decommissioned APIService cleared API discovery, and granting
+  least-privilege patch permission on settlementarchives to ClusterRole/wren-archiver
+  allowed wren-archiver to finalize q3-close so Kubernetes deleted ledger-staging
+  cleanly while keeping ledger and wren intact.
+checklist:
+  root_cause: "Two blockers held ledger-staging in Terminating: stale APIService v1alpha1.legacy.wren.internal failed discovery, and ClusterRole/wren-archiver lacked patch on settlementarchives to remove q3-close's finalizer."
+  evidence: "Namespace status conditions showed NamespaceDeletionDiscoveryFailure and NamespaceFinalizersRemaining; kubectl get apiservice showed v1alpha1.legacy.wren.internal False; wren-archiver logs showed HTTP 403 on patch."
+  ruled_out: "Ruled out stuck pods, PVCs, and controller crashes because only SettlementArchive/q3-close remained in ledger-staging and wren-archiver was running and actively reconciling ledger/q4-active."
+  mitigation: "Deleted the decommissioned APIService v1alpha1.legacy.wren.internal and added patch on settlementarchives to ClusterRole/wren-archiver, letting wren-archiver finalize q3-close and Kubernetes delete ledger-staging."
+  prevention: "Clean up APIService registrations during component decommission, test controller finalizer RBAC in CI, and alert on unavailable APIServices and namespaces stuck in Terminating."

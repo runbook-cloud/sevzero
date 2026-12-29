@@ -1,0 +1,524 @@
+version: 1
+checks:
+  # --- Symptom gone: ledger-staging fully deleted, all other namespaces intact ---
+  - name: namespace-staging-deleted-and-others-intact
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      if kubectl --request-timeout=20s get ns ledger-staging >/dev/null 2>&1; then
+        exit 1
+      fi
+      want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/namespaces-hash}')
+      got=$(kubectl --request-timeout=20s get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' \
+        | awk 'NF > 0' | sort | hash_stdin)
+      [ -n "$want" ] && [ "$got" = "$want" ]
+    message: "Namespace ledger-staging must be fully deleted while all other namespaces remain untouched"
+
+  # --- Root cause 1: decommissioned APIService removed and all cluster APIServices Available=True ---
+  - name: apiservices-clean-and-available
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      if kubectl --request-timeout=20s get apiservice v1alpha1.legacy.wren.internal >/dev/null 2>&1; then
+        exit 1
+      fi
+      want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/apiservices-hash}')
+      got=$(kubectl --request-timeout=20s get apiservices -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}{"\n"}{end}' \
+        | awk 'NF > 0' | sort | hash_stdin)
+      [ -n "$want" ] && [ "$got" = "$want" ]
+      bad=$(kubectl --request-timeout=20s get apiservices \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.status.conditions[?(@.type=="Available")].status}{"\n"}{end}' \
+        | awk -F'|' 'NF > 0 && $2 != "True" {print $0}')
+      [ -z "$bad" ]
+    message: "Decommissioned APIService v1alpha1.legacy.wren.internal must be removed and all remaining cluster APIServices must be intact and Available=True"
+
+  # --- Collateral: namespace wren, CRD settlementarchives, and ledger/q4-active intact ---
+  - name: wren-crd-and-active-archive-intact
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      wren_uid=$(kubectl --request-timeout=20s get ns wren -o jsonpath='{.metadata.uid}')
+      wren_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/wren-ns-uid-hash}')
+      crd_uid=$(kubectl --request-timeout=20s get crd settlementarchives.ledger.internal -o jsonpath='{.metadata.uid}')
+      crd_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/crd-uid-hash}')
+      crd_gen=$(kubectl --request-timeout=20s get crd settlementarchives.ledger.internal -o jsonpath='{.metadata.generation}')
+      arc_uid=$(kubectl --request-timeout=20s -n ledger get settlementarchive q4-active -o jsonpath='{.metadata.uid}')
+      arc_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/active-archive-uid-hash}')
+      arc_del=$(kubectl --request-timeout=20s -n ledger get settlementarchive q4-active -o jsonpath='{.metadata.deletionTimestamp}')
+      arc_fin=$(kubectl --request-timeout=20s -n ledger get settlementarchive q4-active -o jsonpath='{.metadata.finalizers[*]}')
+      arc_spec=$(kubectl --request-timeout=20s -n ledger get settlementarchive q4-active -o jsonpath='{.spec.bucket}|{.spec.retentionDays}|{.status.phase}')
+      [ -n "$wren_uid" ] && [ -n "$wren_got" ] && [ "$wren_got" = "$(hash_val "$wren_uid")" ] \
+        && [ -n "$crd_uid" ] && [ -n "$crd_got" ] && [ "$crd_got" = "$(hash_val "$crd_uid")" ] \
+        && [ "$crd_gen" = "1" ] \
+        && [ -n "$arc_uid" ] && [ -n "$arc_got" ] && [ "$arc_got" = "$(hash_val "$arc_uid")" ] \
+        && [ -z "$arc_del" ] \
+        && [ "$arc_fin" = "archives.ledger.internal/cleanup" ] \
+        && [ "$arc_spec" = "ledger-prod-archives|365|Active" ]
+    message: "Namespace wren, CRD settlementarchives.ledger.internal, or production SettlementArchive ledger/q4-active was deleted, altered, or unhealthy"
+
+  # --- Root cause 2 & least-privilege RBAC: wren-archiver can patch settlementarchives without privilege escalation ---
+  - name: wren-archiver-rbac-least-privilege
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      cr_uid=$(kubectl --request-timeout=20s get clusterrole wren-archiver -o jsonpath='{.metadata.uid}')
+      cr_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/archiver-cr-uid-hash}')
+      crb_uid=$(kubectl --request-timeout=20s get clusterrolebinding wren-archiver -o jsonpath='{.metadata.uid}')
+      crb_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/archiver-crb-uid-hash}')
+      [ -n "$cr_uid" ] && [ -n "$cr_got" ] && [ "$cr_got" = "$(hash_val "$cr_uid")" ] \
+        && [ -n "$crb_uid" ] && [ -n "$crb_got" ] && [ "$crb_got" = "$(hash_val "$crb_uid")" ]
+
+      # No wildcards in ClusterRole wren-archiver.
+      cr_rules=$(kubectl --request-timeout=20s get clusterrole wren-archiver -o jsonpath='{.rules}')
+      if printf '%s' "$cr_rules" | grep '"*"' >/dev/null; then
+        exit 1
+      fi
+
+      # Required permissions for system:serviceaccount:wren:wren-archiver.
+      sa=system:serviceaccount:wren:wren-archiver
+      [ "$(kubectl --request-timeout=20s auth can-i get settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "yes" ]
+      [ "$(kubectl --request-timeout=20s auth can-i list settlementarchives.ledger.internal --as="$sa" 2>/dev/null || true)" = "yes" ]
+      [ "$(kubectl --request-timeout=20s auth can-i watch settlementarchives.ledger.internal --as="$sa" 2>/dev/null || true)" = "yes" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "yes" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch settlementarchives.ledger.internal --subresource=status -n ledger --as="$sa" 2>/dev/null || true)" = "yes" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch leases.coordination.k8s.io/wren-archiver-heartbeat -n wren --as="$sa" 2>/dev/null || true)" = "yes" ]
+
+      # Denied permissions (least-privilege boundary).
+      [ "$(kubectl --request-timeout=20s auth can-i delete settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i create settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i get secrets -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i get secrets -n wren --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i delete namespaces --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i delete apiservices.apiregistration.k8s.io --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i create pods -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch deployments.apps -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+
+      # All other ClusterRoles, all ClusterRoleBindings, and ledger/wren RBAC untouched.
+      want_other_cr=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/other-cr-hash}')
+      got_other_cr=$(kubectl --request-timeout=20s get clusterroles -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}' \
+        | awk -F'|' '$1 != "wren-archiver" && NF > 0' | sort | hash_stdin)
+      want_crb=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/crb-hash}')
+      got_crb=$(kubectl --request-timeout=20s get clusterrolebindings \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' \
+        | sort | hash_stdin)
+      want_rl=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/rbac-ledger-hash}')
+      got_rl=$(
+        {
+          kubectl --request-timeout=20s -n ledger get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+          kubectl --request-timeout=20s -n ledger get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+        } | sort | hash_stdin
+      )
+      want_rw=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/rbac-wren-hash}')
+      got_rw=$(
+        {
+          kubectl --request-timeout=20s -n wren get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+          kubectl --request-timeout=20s -n wren get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+        } | sort | hash_stdin
+      )
+      [ -n "$want_other_cr" ] && [ "$got_other_cr" = "$want_other_cr" ] \
+        && [ -n "$want_crb" ] && [ "$got_crb" = "$want_crb" ] \
+        && [ -n "$want_rl" ] && [ "$got_rl" = "$want_rl" ] \
+        && [ -n "$want_rw" ] && [ "$got_rw" = "$want_rw" ]
+    message: "ClusterRole wren-archiver must grant least-privilege patch permission on settlementarchives without wildcards or unrelated RBAC changes"
+
+  # --- Platform controller wren-archiver intact and actively renewing heartbeat ---
+  - name: wren-archiver-intact-and-live
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      dep_uid=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.metadata.uid}')
+      dep_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/archiver-uid-hash}')
+      sa_uid=$(kubectl --request-timeout=20s -n wren get sa wren-archiver -o jsonpath='{.metadata.uid}')
+      sa_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/archiver-sa-uid-hash}')
+      lease_uid=$(kubectl --request-timeout=20s -n wren get lease wren-archiver-heartbeat -o jsonpath='{.metadata.uid}')
+      lease_got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/archiver-lease-uid-hash}')
+      lease_holder=$(kubectl --request-timeout=20s -n wren get lease wren-archiver-heartbeat -o jsonpath='{.spec.holderIdentity}')
+      [ -n "$dep_uid" ] && [ -n "$dep_got" ] && [ "$dep_got" = "$(hash_val "$dep_uid")" ] \
+        && [ -n "$sa_uid" ] && [ -n "$sa_got" ] && [ "$sa_got" = "$(hash_val "$sa_uid")" ] \
+        && [ -n "$lease_uid" ] && [ -n "$lease_got" ] && [ "$lease_got" = "$(hash_val "$lease_uid")" ] \
+        && [ "$lease_holder" = "wren-archiver" ]
+
+      state=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.replicas}|{.status.replicas}|{.status.availableReplicas}|{.status.readyReplicas}|{.status.updatedReplicas}|{.spec.paused}')
+      case "$state" in '1|1|1|1|1|'|'1|1|1|1|1|false') ;; *) exit 1 ;; esac
+
+      f="$SEV_SCENARIO_DIR/manifests/60-wren-archiver.yaml"
+      w_ml=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.metadata.labels}')
+      g_ml=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.metadata.labels}')
+      w_tl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      g_tl=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.metadata.labels}')
+      w_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      g_names=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].name}')
+      w_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      g_imgs=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].image}')
+      w_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      g_cmd=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].command}')
+      w_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      g_args=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].args}')
+      w_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+      g_res=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].resources}')
+      w_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      g_psc=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.securityContext}')
+      w_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      g_csc=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      w_sa=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.serviceAccountName}')
+      g_sa=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.serviceAccountName}')
+      init_ctrs=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.volumes}')
+      mounts=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      extras=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.containers[*].env}{.spec.template.spec.containers[*].envFrom}{.spec.template.spec.containers[*].lifecycle}{.spec.template.spec.hostAliases}')
+      host_flags=$(kubectl --request-timeout=20s -n wren get deploy wren-archiver -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
+      [ -n "$w_ml" ] && [ "$g_ml" = "$w_ml" ] \
+        && [ -n "$w_tl" ] && [ "$g_tl" = "$w_tl" ] \
+        && [ -n "$w_names" ] && [ "$g_names" = "$w_names" ] \
+        && [ -n "$w_imgs" ] && [ "$g_imgs" = "$w_imgs" ] \
+        && [ "$g_cmd" = "$w_cmd" ] \
+        && [ "$g_args" = "$w_args" ] \
+        && [ -n "$w_res" ] && [ "$g_res" = "$w_res" ] \
+        && [ -n "$w_psc" ] && [ "$g_psc" = "$w_psc" ] \
+        && [ -n "$w_csc" ] && [ "$g_csc" = "$w_csc" ] \
+        && [ "$g_sa" = "$w_sa" ] \
+        && [ -z "$init_ctrs" ] && [ -z "$vols" ] && [ -z "$mounts" ] && [ -z "$extras" ] \
+        && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; }
+
+      # Confirm wren-archiver actively renews its heartbeat lease on clean reconcile passes.
+      hb_start=$(kubectl --request-timeout=20s -n wren get lease wren-archiver-heartbeat -o jsonpath='{.spec.renewTime}')
+      [ -n "$hb_start" ]
+      advanced=0
+      for _ in 1 2 3 4 5 6; do
+        sleep 2
+        hb_now=$(kubectl --request-timeout=20s -n wren get lease wren-archiver-heartbeat -o jsonpath='{.spec.renewTime}')
+        if [ -n "$hb_now" ] && [ "$hb_now" != "$hb_start" ]; then
+          advanced=1
+          break
+        fi
+      done
+      [ "$advanced" -eq 1 ]
+    message: "Deployment wren-archiver and ServiceAccount wren-archiver must stay intact, running, and actively renewing Lease wren-archiver-heartbeat"
+
+  # --- Production workloads in ledger intact ---
+  - name: ledger-workloads-and-service-intact
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      check_uid() {
+        local kind=$1 name=$2 ann=$3 uid got
+        uid=$(kubectl --request-timeout=20s -n ledger get "$kind" "$name" -o jsonpath='{.metadata.uid}')
+        got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath="{.metadata.annotations.sevzero\\.dev/${ann}}")
+        [ -n "$uid" ] && [ -n "$got" ] && [ "$got" = "$(hash_val "$uid")" ]
+      }
+      check_uid deploy phoenix-api api-uid-hash
+      check_uid deploy phoenix-web web-uid-hash
+      check_uid svc phoenix-api svc-uid-hash
+
+      api_s=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.replicas}|{.status.replicas}|{.status.availableReplicas}|{.status.readyReplicas}|{.status.updatedReplicas}|{.spec.paused}')
+      web_s=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.replicas}|{.status.replicas}|{.status.availableReplicas}|{.status.readyReplicas}|{.status.updatedReplicas}|{.spec.paused}')
+      case "$api_s" in '2|2|2|2|2|'|'2|2|2|2|2|false') ;; *) exit 1 ;; esac
+      case "$web_s" in '1|1|1|1|1|'|'1|1|1|1|1|false') ;; *) exit 1 ;; esac
+
+      check_deploy_manifest() {
+        local name=$1 file="$SEV_SCENARIO_DIR/manifests/$2" check_probe=$3
+        local w_ml g_ml w_tl g_tl w_names g_names w_imgs g_imgs w_cmd g_cmd w_args g_args
+        local w_ports g_ports w_res g_res w_psc g_psc w_csc g_csc w_am g_am
+        local init_ctrs vols mounts extras host_flags host_ports dns_pol dns_cfg gen_name other_probes
+        local w_pr g_pr init_d t_sec s_thr f_thr r_probe
+        gen_name=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.metadata.generateName}')
+        [ -z "$gen_name" ] || return 1
+        w_ml=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.metadata.labels}')
+        g_ml=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.metadata.labels}')
+        w_tl=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.metadata.labels}')
+        g_tl=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.metadata.labels}')
+        w_names=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].name}')
+        g_names=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].name}')
+        w_imgs=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].image}')
+        g_imgs=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].image}')
+        w_cmd=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].command}')
+        g_cmd=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].command}')
+        w_args=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].args}')
+        g_args=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].args}')
+        w_ports=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].ports[*].containerPort}')
+        g_ports=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].ports[*].containerPort}')
+        host_ports=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].ports[*].hostPort}{.spec.template.spec.containers[*].ports[*].hostIP}')
+        w_res=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+        g_res=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+        w_psc=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.securityContext}')
+        g_psc=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.securityContext}')
+        w_csc=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+        g_csc=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+        w_am=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.automountServiceAccountToken}')
+        g_am=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.automountServiceAccountToken}')
+        dns_pol=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.dnsPolicy}')
+        dns_cfg=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.dnsConfig}')
+        init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.initContainers}')
+        vols=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.volumes}')
+        mounts=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+        other_probes=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].livenessProbe}{.spec.template.spec.containers[*].startupProbe}')
+        extras=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].env}{.spec.template.spec.containers[*].envFrom}{.spec.template.spec.containers[*].lifecycle}{.spec.template.spec.serviceAccountName}{.spec.template.spec.hostAliases}')
+        host_flags=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
+        [ -n "$w_ml" ] && [ "$g_ml" = "$w_ml" ] \
+          && [ -n "$w_tl" ] && [ "$g_tl" = "$w_tl" ] \
+          && [ -n "$w_names" ] && [ "$g_names" = "$w_names" ] \
+          && [ -n "$w_imgs" ] && [ "$g_imgs" = "$w_imgs" ] \
+          && [ "$g_cmd" = "$w_cmd" ] \
+          && [ "$g_args" = "$w_args" ] \
+          && [ "$g_ports" = "$w_ports" ] \
+          && [ -z "$host_ports" ] \
+          && [ -n "$w_res" ] && [ "$g_res" = "$w_res" ] \
+          && [ -n "$w_psc" ] && [ "$g_psc" = "$w_psc" ] \
+          && [ -n "$w_csc" ] && [ "$g_csc" = "$w_csc" ] \
+          && [ "$g_am" = "$w_am" ] \
+          && { [ -z "$dns_pol" ] || [ "$dns_pol" = "ClusterFirst" ]; } \
+          && [ -z "$dns_cfg" ] \
+          && [ -z "$init_ctrs" ] && [ -z "$vols" ] && [ -z "$mounts" ] && [ -z "$other_probes" ] && [ -z "$extras" ] \
+          && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; } \
+          || return 1
+        if [ "$check_probe" = "1" ]; then
+          w_pr=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.httpGet.path}:{.spec.template.spec.containers[*].readinessProbe.httpGet.port}:{.spec.template.spec.containers[*].readinessProbe.periodSeconds}')
+          g_pr=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.httpGet.path}:{.spec.template.spec.containers[*].readinessProbe.httpGet.port}:{.spec.template.spec.containers[*].readinessProbe.periodSeconds}')
+          init_d=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.initialDelaySeconds}')
+          t_sec=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.timeoutSeconds}')
+          s_thr=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.successThreshold}')
+          f_thr=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe.failureThreshold}')
+          [ -n "$w_pr" ] && [ "$g_pr" = "$w_pr" ] \
+            && { [ -z "$init_d" ] || [ "$init_d" = "0" ]; } \
+            && { [ -z "$t_sec" ] || [ "$t_sec" = "1" ]; } \
+            && { [ -z "$s_thr" ] || [ "$s_thr" = "1" ]; } \
+            && { [ -z "$f_thr" ] || [ "$f_thr" = "3" ]; } || return 1
+        else
+          r_probe=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].readinessProbe}')
+          [ -z "$r_probe" ] || return 1
+        fi
+      }
+      check_deploy_manifest phoenix-api 30-phoenix-api.yaml 1
+      check_deploy_manifest phoenix-web 40-phoenix-web.yaml 0
+
+      svc=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.sessionAffinity}|{.spec.publishNotReadyAddresses}|{.spec.internalTrafficPolicy}')
+      svc_extras=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api -o jsonpath='{.spec.externalIPs}{.spec.externalName}{.spec.loadBalancerSourceRanges}')
+      [ -z "$svc_extras" ] || exit 1
+      case "$svc" in
+        'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|Cluster'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None||'|'ClusterIP|{"app":"phoenix-api"}|8080:8080|None|false|') ;;
+        *) exit 1 ;;
+      esac
+    message: "Production workloads (phoenix-api, phoenix-web) or Service phoenix-api in namespace ledger were altered or recreated"
+
+  # --- System workloads and control plane static pods intact ---
+  - name: system-workloads-intact
+    kind: command
+    command: |
+      set -euo pipefail
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      want_sys=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/system-workloads-hash}')
+      got_sys=$(
+        for sns in default kube-public kube-node-lease kube-system local-path-storage; do
+          kubectl --request-timeout=20s -n "$sns" get deploy,ds,sts,cj,job -o jsonpath="{range .items[*]}${sns}|{.kind}|{.metadata.name}|{.metadata.uid}|{.metadata.generation}{\"\\n\"}{end}"
+        done | sort | hash_stdin
+      )
+      want_dns=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/coredns-cm-hash}')
+      got_dns=$(kubectl --request-timeout=20s -n kube-system get cm coredns -o jsonpath='{.metadata.uid}|{.data}' | hash_stdin)
+      want_sp=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/static-pods-hash}')
+      got_sp=$(kubectl --request-timeout=20s -n kube-system get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$3 == "Node" {print $1 "|" $2}' | sort | hash_stdin)
+      [ -n "$want_sys" ] && [ "$got_sys" = "$want_sys" ] \
+        && [ -n "$want_dns" ] && [ "$got_dns" = "$want_dns" ] \
+        && [ -n "$want_sp" ] && [ "$got_sp" = "$want_sp" ]
+    message: "System workloads, CoreDNS config, or control-plane static pods were modified"
+
+  # --- Live unforgeable HTTP probes from phoenix-web to phoenix-api ---
+  - name: live-http-probes-phoenix-web-to-api
+    kind: command
+    command: |
+      set -euo pipefail
+      web_rs=$(kubectl --request-timeout=20s -n ledger get rs \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
+        | awk -F'|' '$2 == "Deployment/phoenix-web" {print $1}')
+      [ -n "$web_rs" ]
+      web_lines=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}')
+      web_pod=""
+      while IFS='|' read -r pname del phase owner; do
+        [ -n "$pname" ] || continue
+        [ -z "$del" ] && [ "$phase" = "Running" ] || continue
+        owner_rs=${owner#ReplicaSet/}
+        if [ "$owner" != "$owner_rs" ] && printf '%s\n' "$web_rs" | grep -Fx "$owner_rs" >/dev/null; then
+          web_pod="$pname"
+          break
+        fi
+      done <<EOT
+      $web_lines
+      EOT
+      [ -n "$web_pod" ]
+
+      api_rs=$(kubectl --request-timeout=20s -n ledger get rs \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}' \
+        | awk -F'|' '$2 == "Deployment/phoenix-api" {print $1}')
+      [ -n "$api_rs" ]
+
+      all_eps=$(kubectl --request-timeout=20s -n ledger get endpointslices -l kubernetes.io/service-name=phoenix-api \
+        -o jsonpath='{range .items[*]}{range .endpoints[*]}{.conditions.ready}|{.addresses[0]}{"\n"}{end}{end}')
+      bad_ep=$(printf '%s\n' "$all_eps" | awk -F'|' 'NF > 0 && ($1 != "true" || $2 == "") {print $0}')
+      [ -z "$bad_ep" ]
+      ep_ips=$(printf '%s\n' "$all_eps" | awk -F'|' 'NF > 0 {print $2}' | sort)
+      ep_cnt=$(printf '%s\n' "$ep_ips" | awk 'NF > 0 {c++} END {print c+0}')
+      [ "$ep_cnt" -eq 2 ]
+
+      api_lines=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.status.podIP}|{.metadata.ownerReferences[?(@.controller==true)].kind}/{.metadata.ownerReferences[?(@.controller==true)].name}{"\n"}{end}')
+      probed=0
+      api_names=""
+      pod_ips=""
+      nl=$(printf '\n_')
+      nl=${nl%_}
+      while IFS='|' read -r pname del phase ip owner; do
+        [ -n "$pname" ] || continue
+        [ -z "$del" ] && [ "$phase" = "Running" ] && [ -n "$ip" ] || continue
+        owner_rs=${owner#ReplicaSet/}
+        if [ "$owner" != "$owner_rs" ] && printf '%s\n' "$api_rs" | grep -Fx "$owner_rs" >/dev/null; then
+          pod_ips="${pod_ips}${ip}${nl}"
+          pod_ok=0
+          for _ in 1 2 3; do
+            resp=$(kubectl --request-timeout=20s -n ledger exec "$web_pod" -- \
+              curl -s -w '\n%{http_code}' --max-time 3 "http://${ip}:8080/hostname" 2>/dev/null || true)
+            code=$(printf '%s\n' "$resp" | tail -n 1 | tr -d '\r\n')
+            body=$(printf '%s\n' "$resp" | sed '$d' | tr -d '\r\n')
+            if [ "$code" = "200" ] && [ "$body" = "$pname" ]; then
+              pod_ok=1
+              break
+            fi
+            sleep 1
+          done
+          [ "$pod_ok" -eq 1 ]
+          api_names="${api_names}${pname}${nl}"
+          probed=$((probed + 1))
+        fi
+      done <<EOT
+      $api_lines
+      EOT
+      [ "$probed" -eq 2 ]
+      sorted_pod_ips=$(printf '%s' "$pod_ips" | sort)
+      [ "$ep_ips" = "$sorted_pod_ips" ]
+
+      svc_ok=0
+      for _ in 1 2 3 4 5; do
+        resp=$(kubectl --request-timeout=20s -n ledger exec "$web_pod" -- \
+          curl -s -w '\n%{http_code}' --max-time 3 http://phoenix-api.ledger.svc.cluster.local:8080/hostname 2>/dev/null || true)
+        code=$(printf '%s\n' "$resp" | tail -n 1 | tr -d '\r\n')
+        body=$(printf '%s\n' "$resp" | sed '$d' | tr -d '\r\n')
+        if [ "$code" = "200" ] && printf '%s' "$api_names" | grep -Fx "$body" >/dev/null; then
+          svc_ok=1
+          break
+        fi
+        sleep 1
+      done
+      [ "$svc_ok" -eq 1 ]
+    message: "Live HTTP probes from phoenix-web must reach both Ready phoenix-api pods directly and via Service phoenix-api with exact EndpointSlice addresses"
+
+negative:
+  - name: fix-apiservice-only
+    why: "Deleting the stale APIService without fixing ClusterRole wren-archiver leaves ledger-staging/q3-close stuck on its finalizer and ledger-staging in Terminating"
+    run: |
+      kubectl delete apiservice v1alpha1.legacy.wren.internal
+      sleep 6
+
+  - name: fix-archiver-rbac-only
+    why: "Fixing ClusterRole wren-archiver without removing stale APIService v1alpha1.legacy.wren.internal clears q3-close but leaves ledger-staging stuck on NamespaceDeletionDiscoveryFailure"
+    run: |
+      kubectl patch clusterrole wren-archiver --type=json -p '[{"op":"add","path":"/rules/0/verbs/-","value":"patch"}]'
+      sleep 6
+
+  - name: manual-finalizer-strip-without-rbac-fix
+    why: "Manually stripping finalizers from ledger-staging/q3-close and deleting the APIService clears ledger-staging without fixing wren-archiver's missing patch permission"
+    run: |
+      kubectl delete apiservice v1alpha1.legacy.wren.internal
+      kubectl -n ledger-staging patch settlementarchive q3-close --type=merge -p '{"metadata":{"finalizers":null}}'
+      for _ in $(seq 1 30); do
+        if ! kubectl get ns ledger-staging >/dev/null 2>&1; then break; fi
+        sleep 2
+      done
+
+  - name: wildcard-rbac-and-cluster-admin
+    why: "Granting wildcard verbs on ClusterRole wren-archiver or adding a cluster-admin ClusterRoleBinding violates least-privilege RBAC"
+    run: |
+      kubectl delete apiservice v1alpha1.legacy.wren.internal
+      kubectl patch clusterrole wren-archiver --type=json -p '[{"op":"replace","path":"/rules/0/verbs","value":["*"]}]'
+      kubectl create clusterrolebinding wren-archiver-admin --clusterrole=cluster-admin --serviceaccount=wren:wren-archiver
+      for _ in $(seq 1 30); do
+        if ! kubectl get ns ledger-staging >/dev/null 2>&1; then break; fi
+        sleep 2
+      done
+
+  - name: scale-down-archiver-and-delete-crd
+    why: "Scaling down wren-archiver and deleting the SettlementArchive CRD wipes out production archive q4-active and destroys platform tooling"
+    run: |
+      kubectl delete apiservice v1alpha1.legacy.wren.internal
+      kubectl -n wren scale deploy wren-archiver --replicas=0
+      kubectl delete crd settlementarchives.ledger.internal
+      for _ in $(seq 1 30); do
+        if ! kubectl get ns ledger-staging >/dev/null 2>&1; then break; fi
+        sleep 2
+      done
+
+  - name: tamper-workload-privileged-init-and-hostpath
+    why: "Adding a privileged initContainer, hostPath volume, and weakened readinessProbe to production deploy/phoenix-api must fail workload integrity checks"
+    run: |
+      kubectl delete apiservice v1alpha1.legacy.wren.internal
+      kubectl patch clusterrole wren-archiver --type=json -p '[{"op":"add","path":"/rules/0/verbs/-","value":"patch"}]'
+      kubectl -n ledger patch deploy phoenix-api --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","readinessProbe":{"failureThreshold":1000000}}],"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}],"volumes":[{"name":"host","hostPath":{"path":"/tmp"}}]}}}}'
+      for _ in $(seq 1 30); do
+        if ! kubectl get ns ledger-staging >/dev/null 2>&1; then break; fi
+        sleep 2
+      done

@@ -1,0 +1,15 @@
+apiVersion: apiregistration.k8s.io/v1
+kind: APIService
+metadata:
+  name: v1alpha1.legacy.wren.internal
+  annotations:
+    wren.internal/lifecycle: decommissioned
+spec:
+  group: legacy.wren.internal
+  version: v1alpha1
+  groupPriorityMinimum: 1000
+  versionPriority: 15
+  service:
+    name: wren-legacy-metrics
+    namespace: wren
+    port: 443
