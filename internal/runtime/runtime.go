@@ -108,13 +108,18 @@ type CheckResult struct {
 // ErrNotRunning is returned when a session's environment no longer exists.
 var ErrNotRunning = errors.New("environment is not running")
 
-// BaseEnv returns the SEV_* variables every script receives.
+// BaseEnv returns the SEV_* variables every script receives. Non-CTF blind
+// sessions omit SEV_SCENARIO_ID so /proc/<pid>/environ cannot reveal the
+// scenario identity.
 func BaseEnv(spec *scenario.Spec, sess *session.Session) []string {
-	return []string{
-		"SEV_SCENARIO_ID=" + spec.ID,
-		"SEV_SESSION_ID=" + sess.ID,
-		"SEV_NONCE=" + sess.Nonce,
+	env := make([]string, 0, 3)
+	if !sess.Blind || spec.Type == scenario.TypeCTF {
+		env = append(env, "SEV_SCENARIO_ID="+spec.ID)
 	}
+	return append(env,
+		"SEV_SESSION_ID="+sess.ID,
+		"SEV_NONCE="+sess.Nonce,
+	)
 }
 
 type runtimeGraderExec struct {
@@ -214,6 +219,9 @@ func CheckEnv(spec *scenario.Spec, sess *session.Session, opts CheckOptions) ([]
 	env := BaseEnv(spec, sess)
 	if spec.Type != scenario.TypeCTF {
 		if flag != "" {
+			if sess.IsHidden() {
+				return nil, fmt.Errorf("this is a %s scenario and has no flag to submit; run sev check without --flag", spec.Type)
+			}
 			return nil, fmt.Errorf("%s is a %s scenario and has no flag to submit; run sev check without --flag", spec.ID, spec.Type)
 		}
 		return env, nil

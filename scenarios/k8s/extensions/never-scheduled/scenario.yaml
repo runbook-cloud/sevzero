@@ -16,6 +16,10 @@ description: |
   status. The operator, the definition of the kind and the two
   ReportSchedules are not to be changed, and the operator's account gets
   no more rights than this needs.
+symptom: >-
+  Pager alert: in namespace ledger, the PHASE column for ledger custom objects
+  stays blank and the dashboard shows every job entry as inactive despite
+  wren-operator running.
 track: k8s
 topic: extensions
 level: intermediate

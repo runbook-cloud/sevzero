@@ -71,6 +71,9 @@ to stdout (or to --out <path>, refusing to overwrite existing files unless
 			if err != nil {
 				return err
 			}
+			if sess.IsHidden() {
+				return fmt.Errorf("session %s is an unrevealed blind drill; pass `sev check` or run `sev reveal` first", sess.ID)
+			}
 
 			w := a.out
 			if exportRunbook {

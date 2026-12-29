@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/runbook-cloud/sevzero/internal/exam"
@@ -42,6 +43,9 @@ type DrawOptions struct {
 	// Role selects an interview-drill focus ("sre", "platform", or "devops").
 	// Ignored for certification exam draws.
 	Role string
+	// Blind restricts draws to scenarios with a non-empty Symptom suitable for
+	// blind-mode troubleshooting.
+	Blind bool
 }
 
 // Item is one scenario of a hands-on sitting.
@@ -78,6 +82,9 @@ type Sitting struct {
 	// WarmKubeconfig is the private kubeconfig path for WarmCluster under
 	// the sevzero home directory. ~/.kube/config is never touched.
 	WarmKubeconfig string `json:"warm_kubeconfig,omitempty"`
+	// Blind runs every scenario in this sitting in blind mode and hides
+	// scenario IDs and domains for unpassed, unrevealed items while running.
+	Blind bool `json:"blind,omitempty"`
 }
 
 // EndsAt returns the effective deadline of the sitting: Deadline plus any
@@ -161,9 +168,10 @@ func WarmKubeconfigPath(root, clusterName string) string {
 
 // Candidate is a scenario that can be drawn for an exam.
 type Candidate struct {
-	ID      string
-	Domains []string // the exam's domains it is filed under
-	Limit   time.Duration
+	ID         string
+	Domains    []string // the exam's domains it is filed under
+	Limit      time.Duration
+	HasSymptom bool
 }
 
 // Candidates lists the scenarios tagged for the exam.
@@ -171,7 +179,12 @@ func Candidates(e *exam.Exam, specs []*scenario.Spec) []Candidate {
 	var out []Candidate
 	for _, s := range specs {
 		if domains := s.PracticeFor(e.ID); len(domains) > 0 {
-			out = append(out, Candidate{ID: s.ID, Domains: domains, Limit: s.Duration()})
+			out = append(out, Candidate{
+				ID:         s.ID,
+				Domains:    domains,
+				Limit:      s.Duration(),
+				HasSymptom: strings.TrimSpace(s.Symptom) != "",
+			})
 		}
 	}
 	return out
@@ -195,6 +208,9 @@ func DrawWithOptions(e *exam.Exam, candidates []Candidate, length time.Duration,
 	var without []string
 	for i := range e.Domains {
 		for _, c := range candidates {
+			if opts.Blind && !c.HasSymptom {
+				continue
+			}
 			for _, slug := range c.Domains {
 				if slug == e.Domains[i].Slug {
 					pools[i] = append(pools[i], c)
@@ -348,10 +364,11 @@ func Paper(e *exam.Exam, bank *quiz.Bank, n int, rng *rand.Rand) []*quiz.Questio
 
 // Outcome is what the run history says about one item of a sitting.
 type Outcome struct {
-	Item   Item
-	Passed bool // a check passed inside the sitting, in a session started inside it, with no hint before
-	Tried  bool // a check ran inside the sitting
-	Hinted bool // a hint was taken in a session of the sitting
+	Item     Item
+	Passed   bool // a check passed inside the sitting, in a session started inside it, with no hint before
+	Tried    bool // a check ran inside the sitting
+	Hinted   bool // a hint was taken in a session of the sitting
+	Revealed bool // a blind session for this item was explicitly revealed inside the sitting
 }
 
 // Result is a graded sitting.
@@ -394,7 +411,7 @@ func (s *Sitting) Grade(records []session.Record) Result {
 	end := s.End()
 	inside := map[string]bool{} // sessions started inside the sitting
 	hinted := map[string]bool{}
-	type state struct{ passed, tried, hinted bool }
+	type state struct{ passed, tried, hinted, revealed bool }
 	states := map[string]*state{}
 	for _, it := range s.Items {
 		states[it.Scenario] = &state{}
@@ -412,13 +429,20 @@ func (s *Sitting) Grade(records []session.Record) Result {
 				hinted[r.SessionID] = true
 				st.hinted = true
 			}
+		case "reveal":
+			if inside[r.SessionID] {
+				st.revealed = true
+			}
 		case "check":
 			if !inside[r.SessionID] {
 				continue
 			}
 			st.tried = true
-			if r.Passed != nil && *r.Passed && !hinted[r.SessionID] {
-				st.passed = true
+			if r.Passed != nil && *r.Passed {
+				st.revealed = true
+				if !hinted[r.SessionID] {
+					st.passed = true
+				}
 			}
 		}
 	}
@@ -426,7 +450,7 @@ func (s *Sitting) Grade(records []session.Record) Result {
 	var all, passed time.Duration
 	for _, it := range s.Items {
 		st := states[it.Scenario]
-		res.Outcomes = append(res.Outcomes, Outcome{Item: it, Passed: st.passed, Tried: st.tried, Hinted: st.hinted})
+		res.Outcomes = append(res.Outcomes, Outcome{Item: it, Passed: st.passed, Tried: st.tried, Hinted: st.hinted, Revealed: st.revealed})
 		all += time.Duration(it.Limit)
 		if st.passed {
 			passed += time.Duration(it.Limit)

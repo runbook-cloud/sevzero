@@ -23,6 +23,10 @@ description: |
   pods are still running with zero restarts, `metrics-server` is intact,
   and live `kubectl top pods -n ledger` reports every remaining pod below
   `40Mi`.
+symptom: >-
+  Pager alert: utilization alarms fired in namespace ledger, where four
+  identical-looking phoenix-cache-* Deployments all report Ready with zero
+  restarts.
 track: k8s
 topic: observability
 level: beginner

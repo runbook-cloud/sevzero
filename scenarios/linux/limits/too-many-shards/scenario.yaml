@@ -7,6 +7,9 @@ description: |
   opening shards, giving up with "Too many open files", and trying again.
 
   Get it serving all 120 shards. The shards stay; the daemon's code stays.
+symptom: >-
+  Pager alert: the ledger partitioning daemon on this host keeps aborting
+  partway through startup and never becomes ready to serve all 120 partitions.
 track: linux
 topic: limits
 level: intermediate

@@ -19,6 +19,10 @@ description: |
   Find the one pod that calls the retired port and delete that pod, and
   only that pod; the Deployment starts a clean one. The Deployment, the
   NetworkPolicy and the archive are not to be changed.
+symptom: >-
+  Pager alert: phoenix-archive in namespace ledger-db reports rising
+  NetworkPolicy denials on retired listener 9090 from namespace ledger, where
+  multiple identical wren-agent replicas look healthy.
 track: k8s
 topic: observability
 level: intermediate

@@ -64,6 +64,8 @@ type Session struct {
 	State      State             `json:"state"`
 	HintsUsed  int               `json:"hints_used"`
 	Nonce      string            `json:"nonce"`
+	Blind      bool              `json:"blind,omitempty"`
+	Revealed   bool              `json:"revealed,omitempty"`
 	Runtime    map[string]string `json:"runtime,omitempty"`
 
 	// Dir is the session directory. Set by the Store, not persisted.
@@ -107,6 +109,21 @@ func (s *Session) Name() string {
 	return s.ScenarioID
 }
 
+// IsHidden reports whether the session is a blind drill whose scenario
+// identity has not been revealed or passed yet.
+func (s *Session) IsHidden() bool {
+	return s != nil && s.Blind && !s.Revealed
+}
+
+// DisplayScenario returns "<blind>" while the session is hidden, or the real
+// ScenarioID once revealed or for non-blind sessions.
+func (s *Session) DisplayScenario() string {
+	if s.IsHidden() {
+		return "<blind>"
+	}
+	return s.ScenarioID
+}
+
 // SetRuntime stores a runtime handle such as a container id.
 func (s *Session) SetRuntime(key, value string) {
 	if s.Runtime == nil {
@@ -116,18 +133,22 @@ func (s *Session) SetRuntime(key, value string) {
 }
 
 func (s *Session) matchesScenario(ref string) bool {
+	if s.IsHidden() {
+		return s.ID == ref
+	}
 	return s.ID == ref || s.ScenarioID == ref || strings.HasSuffix(s.ScenarioID, "/"+ref)
 }
 
 // Record is one line in runs.jsonl.
 type Record struct {
 	At          time.Time `json:"at"`
-	Event       string    `json:"event"` // start, check, hint, stop, validate, quiz, mock
+	Event       string    `json:"event"` // start, check, hint, stop, reveal, validate, quiz, mock
 	SessionID   string    `json:"session_id"`
 	ScenarioID  string    `json:"scenario_id"` // for a quiz event: quiz/<exam>/<question id>
 	Passed      *bool     `json:"passed,omitempty"`
 	Elapsed     Duration  `json:"elapsed,omitempty"`
 	WithinLimit *bool     `json:"within_limit,omitempty"`
+	Blind       bool      `json:"blind,omitempty"`
 	Detail      string    `json:"detail,omitempty"`
 }
 
@@ -147,6 +168,16 @@ func (st *Store) runsPath() string { return filepath.Join(st.Root, "runs.jsonl")
 
 // Create allocates a new active session for a scenario and saves it.
 func (st *Store) Create(scenarioID, track string, limit time.Duration) (*Session, error) {
+	return st.create(scenarioID, track, limit, false)
+}
+
+// CreateBlind allocates a new active blind-mode session with an anonymized
+// session ID ("blind-<hex>") and saves it.
+func (st *Store) CreateBlind(scenarioID, track string, limit time.Duration) (*Session, error) {
+	return st.create(scenarioID, track, limit, true)
+}
+
+func (st *Store) create(scenarioID, track string, limit time.Duration, blind bool) (*Session, error) {
 	suffix, err := randomHex(4)
 	if err != nil {
 		return nil, err
@@ -155,18 +186,21 @@ func (st *Store) Create(scenarioID, track string, limit time.Duration) (*Session
 	if err != nil {
 		return nil, err
 	}
-	name := scenarioID
-	if i := strings.LastIndexByte(scenarioID, '/'); i >= 0 {
-		name = scenarioID[i+1:]
+	prefix := scenarioID
+	if blind {
+		prefix = "blind"
+	} else if i := strings.LastIndexByte(scenarioID, '/'); i >= 0 {
+		prefix = scenarioID[i+1:]
 	}
 	s := &Session{
-		ID:         name + "-" + suffix,
+		ID:         prefix + "-" + suffix,
 		ScenarioID: scenarioID,
 		Track:      track,
 		StartedAt:  time.Now().UTC().Truncate(time.Second),
 		TimeLimit:  Duration(limit),
 		State:      StateActive,
 		Nonce:      nonce,
+		Blind:      blind,
 	}
 	s.Dir = filepath.Join(st.sessionsDir(), s.ID)
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
@@ -312,7 +346,7 @@ func (st *Store) Resolve(sessionID, scenarioRef string) (*Session, error) {
 	default:
 		ids := make([]string, len(matches))
 		for i, s := range matches {
-			ids[i] = s.ID + " (" + s.ScenarioID + ")"
+			ids[i] = s.ID + " (" + s.DisplayScenario() + ")"
 		}
 		return nil, fmt.Errorf("several active sessions match; pass --session <id>: %s", strings.Join(ids, ", "))
 	}

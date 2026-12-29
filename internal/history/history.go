@@ -116,11 +116,24 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 		}
 	}
 
+	revealed := map[string]bool{}
+	for _, r := range records {
+		if r.Event == "reveal" || (r.Event == "check" && r.Passed != nil && *r.Passed) {
+			revealed[r.SessionID] = true
+		}
+	}
+
 	hintsBySession := map[string]int{}
 	hasHintEvent := map[string]bool{}
 	var all []indexedEntry
+	visibleRecords := make([]session.Record, 0, len(records))
 
 	for i, r := range records {
+		sess := sessByID[r.SessionID]
+		hidden := isHiddenBlind(r, sess, revealed)
+		if r.Event != "check" || !hidden {
+			visibleRecords = append(visibleRecords, r)
+		}
 		switch r.Event {
 		case "hint":
 			hintsBySession[r.SessionID]++
@@ -132,7 +145,6 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 			}
 			passed := r.Passed != nil && *r.Passed
 			hints := hintsBySession[r.SessionID]
-			sess := sessByID[r.SessionID]
 			if !hasHintEvent[r.SessionID] && sess != nil && sess.HintsUsed > 0 {
 				hints = sess.HintsUsed
 			}
@@ -143,8 +155,11 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 				limit = session.Duration(spec.Duration())
 			}
 			clean := passed && r.WithinLimit != nil && *r.WithinLimit && hints == 0
+			id := r.ScenarioID
 			var exams []string
-			if spec := specByID[r.ScenarioID]; spec != nil && len(spec.Exams) > 0 {
+			if hidden {
+				id = "<blind:" + r.SessionID + ">"
+			} else if spec := specByID[r.ScenarioID]; spec != nil && len(spec.Exams) > 0 {
 				exams = append([]string(nil), spec.Exams...)
 			}
 			all = append(all, indexedEntry{
@@ -153,7 +168,7 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 					At:          r.At,
 					Kind:        KindScenario,
 					SessionID:   r.SessionID,
-					ID:          r.ScenarioID,
+					ID:          id,
 					Passed:      passed,
 					Clean:       clean,
 					Elapsed:     r.Elapsed,
@@ -230,7 +245,7 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 
 	summary := computeSummary(filtered)
 	if examFilter != "" || len(all) > 0 {
-		summary.WeakestDomains = computeWeakestDomains(examFilter, specs, bankByExam, records)
+		summary.WeakestDomains = computeWeakestDomains(examFilter, specs, bankByExam, visibleRecords)
 	}
 
 	// Sort newest first; preserve reverse record order when timestamps tie.
@@ -254,6 +269,13 @@ func Build(records []session.Record, sessions []*session.Session, specs []*scena
 		Entries: entries,
 		Summary: summary,
 	}
+}
+
+func isHiddenBlind(r session.Record, sess *session.Session, revealed map[string]bool) bool {
+	if sess != nil {
+		return sess.IsHidden()
+	}
+	return r.Blind && !revealed[r.SessionID]
 }
 
 func quizExamID(scenarioID string) string {

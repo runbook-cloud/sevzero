@@ -24,6 +24,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/runbook-cloud/sevzero/internal/exam"
+	"github.com/runbook-cloud/sevzero/internal/scenario"
 )
 
 const (
@@ -367,7 +368,7 @@ func renderScenarioNotes(s scenarioMeta) string {
 	case "approximated", "simulated":
 		notes = append(notes, fmt.Sprintf("[%s](fidelity.md)", s.Fidelity))
 	}
-	if s.Incident != nil && strings.HasPrefix(s.Incident.SourceURL, "https://") && !strings.ContainsAny(s.Incident.SourceURL, " \t\r\n") {
+	if s.Incident != nil && !scenario.IsBlindReplayID(s.ID) && strings.HasPrefix(s.Incident.SourceURL, "https://") && !strings.ContainsAny(s.Incident.SourceURL, " \t\r\n") {
 		label := "incident"
 		if s.Incident.Date != "" {
 			label = fmt.Sprintf("incident (%s)", s.Incident.Date)

@@ -41,10 +41,12 @@ const (
 	FidelitySimulated    = "simulated"
 )
 
-// Fidelity note and incident metadata bounds.
+// Fidelity note, symptom, and incident metadata bounds.
 const (
 	MinFidelityNoteLen    = 20
 	MaxFidelityNoteLen    = 300
+	MinSymptomLen         = 20
+	MaxSymptomLen         = 600
 	MinIncidentSummaryLen = 20
 	MaxIncidentSummaryLen = 240
 	MaxIncidentURLLen     = 500
@@ -155,18 +157,21 @@ const (
 
 // Spec is the parsed scenario.yaml plus the directory it came from.
 type Spec struct {
-	SpecVersion int      `yaml:"spec_version"`
-	ID          string   `yaml:"id"`
-	Title       string   `yaml:"title"`
-	Description string   `yaml:"description"`
-	Track       string   `yaml:"track"`
-	Topic       string   `yaml:"topic"`
-	Level       string   `yaml:"level"`
-	TimeLimit   string   `yaml:"time_limit"`
-	Type        string   `yaml:"type"`
-	Steps       []Step   `yaml:"steps,omitempty"`
-	Hints       []string `yaml:"hints"`
-	Privileges  []string `yaml:"privileges"`
+	SpecVersion int    `yaml:"spec_version"`
+	ID          string `yaml:"id"`
+	Title       string `yaml:"title"`
+	Description string `yaml:"description"`
+	// Symptom is an optional single-paragraph pager-alert description shown in
+	// blind mode (`sev start --blind`).
+	Symptom    string   `yaml:"symptom,omitempty"`
+	Track      string   `yaml:"track"`
+	Topic      string   `yaml:"topic"`
+	Level      string   `yaml:"level"`
+	TimeLimit  string   `yaml:"time_limit"`
+	Type       string   `yaml:"type"`
+	Steps      []Step   `yaml:"steps,omitempty"`
+	Hints      []string `yaml:"hints"`
+	Privileges []string `yaml:"privileges"`
 	// Exams lists the curriculum domains this scenario is practice for, as
 	// exam/domain references (internal/exam). Optional.
 	Exams []string `yaml:"exams"`
@@ -194,6 +199,22 @@ type Spec struct {
 // Name is the last element of the id.
 func (s *Spec) Name() string {
 	return s.ID[strings.LastIndexByte(s.ID, '/')+1:]
+}
+
+// IsBlindReplayID reports whether a scenario ID identifies a blind incident
+// replay (short name prefixed with "replay-"), whose postmortem attribution
+// stays hidden in generated docs and list outputs.
+func IsBlindReplayID(id string) bool {
+	name := id
+	if i := strings.LastIndexByte(id, '/'); i >= 0 {
+		name = id[i+1:]
+	}
+	return strings.HasPrefix(name, "replay-")
+}
+
+// IsBlindReplay reports whether this scenario is a blind incident replay.
+func (s *Spec) IsBlindReplay() bool {
+	return s != nil && IsBlindReplayID(s.ID)
 }
 
 // Duration is the parsed time limit.
@@ -307,6 +328,18 @@ func (s *Spec) validate() error {
 	}
 	if n := len(s.Description); n < 20 || n > 2000 {
 		add("description must be 20-2000 characters, got %d", n)
+	}
+	if s.Symptom != "" {
+		if hasControlChars(s.Symptom) {
+			add("symptom must not contain control characters")
+		}
+		trimmed := strings.TrimSpace(s.Symptom)
+		if trimmed != s.Symptom {
+			add("symptom must not have leading or trailing whitespace")
+		}
+		if n := utf8.RuneCountInString(trimmed); n < MinSymptomLen || n > MaxSymptomLen {
+			add("symptom must be %d-%d characters, got %d", MinSymptomLen, MaxSymptomLen, n)
+		}
 	}
 	if s.Track != TrackLinux && s.Track != TrackK8s {
 		add("track must be linux or k8s, got %q", s.Track)
@@ -598,7 +631,9 @@ func contains(list []string, v string) bool {
 }
 
 func hasControlChars(s string) bool {
-	return strings.ContainsFunc(s, unicode.IsControl)
+	return strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || r == '\u2028' || r == '\u2029'
+	})
 }
 
 func validateIncidentURL(raw string) error {

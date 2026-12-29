@@ -62,6 +62,7 @@ type InterviewCandidate struct {
 	Type        string
 	Limit       time.Duration
 	HasIncident bool
+	HasSymptom  bool
 }
 
 // InterviewCandidates filters specs to hands-on Linux and Kubernetes fix/task
@@ -85,6 +86,7 @@ func InterviewCandidates(specs []*scenario.Spec) []InterviewCandidate {
 			Type:        s.Type,
 			Limit:       s.Duration(),
 			HasIncident: s.Incident != nil,
+			HasSymptom:  strings.TrimSpace(s.Symptom) != "",
 		})
 	}
 	return out
@@ -148,6 +150,9 @@ func orderInterviewPool(candidates []InterviewCandidate, track string, rng *rand
 	var tiers [8][]InterviewCandidate
 	for _, c := range candidates {
 		if c.Track != track || c.Limit <= 0 {
+			continue
+		}
+		if opts.Blind && !c.HasSymptom {
 			continue
 		}
 		tier := interviewTierForRole(c, opts.Short, role)

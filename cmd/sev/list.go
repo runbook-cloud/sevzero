@@ -67,7 +67,7 @@ func newListCmd(a *app) *cobra.Command {
 				fmt.Fprintln(a.out, "Active sessions:")
 				now := a.now()
 				for _, s := range active {
-					fmt.Fprintf(a.out, "  %s  %s  elapsed %s, hints used %d\n", s.ID, s.ScenarioID, fmtDuration(s.Elapsed(now)), s.HintsUsed)
+					fmt.Fprintf(a.out, "  %s  %s  elapsed %s, hints used %d\n", s.ID, s.DisplayScenario(), fmtDuration(s.Elapsed(now)), s.HintsUsed)
 				}
 			}
 			return nil
@@ -108,6 +108,10 @@ func writeJSON(a *app, specs []*scenario.Spec) error {
 		if exams == nil {
 			exams = []string{}
 		}
+		incident := s.Incident
+		if s.IsBlindReplay() {
+			incident = nil
+		}
 		out = append(out, scenarioJSON{
 			ID:           s.ID,
 			Title:        s.Title,
@@ -121,7 +125,7 @@ func writeJSON(a *app, specs []*scenario.Spec) error {
 			Exams:        exams,
 			Fidelity:     s.EffectiveFidelity(),
 			FidelityNote: s.FidelityNote,
-			Incident:     s.Incident,
+			Incident:     incident,
 			Description:  s.Description,
 			Dir:          s.Dir,
 		})

@@ -3,9 +3,11 @@ package main
 import (
 	"bufio"
 	"context"
+	cryptorand "crypto/rand"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -33,6 +35,7 @@ type app struct {
 
 	// Optional overrides for deterministic unit tests; nil in production.
 	clock          func() time.Time
+	randIntn       func(int) int
 	runtimeFactory func(ctx context.Context, track string) (runtime.Runtime, func(), error)
 	doctorProbe    *doctorProber
 	initRunner     *initRunner
@@ -47,6 +50,20 @@ func (a *app) now() time.Time {
 		return a.clock()
 	}
 	return time.Now()
+}
+
+func (a *app) pickIndex(n int) int {
+	if n <= 1 {
+		return 0
+	}
+	if a.randIntn != nil {
+		return a.randIntn(n)
+	}
+	v, err := cryptorand.Int(cryptorand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return int(a.now().UnixNano() % int64(n))
+	}
+	return int(v.Int64())
 }
 
 // signalContext returns a context derived from parent that is cancelled by
@@ -107,6 +124,9 @@ func (a *app) findScenario(ref string) (*scenario.Spec, error) {
 func (a *app) scenarioFor(sess *session.Session) (*scenario.Spec, error) {
 	spec, err := a.findScenario(sess.ScenarioID)
 	if err != nil {
+		if sess.IsHidden() {
+			return nil, fmt.Errorf("session %s cannot load its scenario (use --scenarios to point at the right directory)", sess.ID)
+		}
 		return nil, fmt.Errorf("session %s was started from %s, which cannot be loaded now (use --scenarios to point at the right directory): %w", sess.ID, sess.ScenarioID, err)
 	}
 	return spec, nil
@@ -167,28 +187,38 @@ func (a *app) resolveSession(sessionID string, args []string) (*session.Session,
 }
 
 // printBrief shows the scenario the way the user sees it before starting.
-func (a *app) printBrief(spec *scenario.Spec) {
+// When blind is true, only the pager-alert symptom, time limit, security
+// baseline/privileges, and a neutral non-native fidelity notice (without
+// fidelity_note text) are printed.
+func (a *app) printBrief(spec *scenario.Spec, blind bool) {
 	w := a.out
-	fmt.Fprintf(w, "%s  (%s)\n", spec.Title, spec.ID)
-	fmt.Fprintf(w, "Level: %s   Time limit: %s   Type: %s\n\n", spec.Level, spec.TimeLimit, spec.Type)
-	fmt.Fprintln(w, strings.TrimSpace(spec.Description))
-	fmt.Fprintln(w)
-	if spec.Type == scenario.TypeCTF {
-		fmt.Fprintln(w, "This is a capture-the-flag scenario: find the flag (it looks like")
-		fmt.Fprintln(w, "sev{0123456789abcdef} and is different in every session) and submit it with")
-		fmt.Fprintln(w, "`sev check --flag sev{...}`. The brief says what must stay intact.")
+	if blind {
+		fmt.Fprintln(w, "Blind drill")
+		fmt.Fprintf(w, "Time limit: %s\n\n", spec.TimeLimit)
+		fmt.Fprintln(w, strings.TrimSpace(spec.Symptom))
 		fmt.Fprintln(w)
-	}
-	if spec.Type == scenario.TypeTask {
-		fmt.Fprintln(w, "This is a build task: nothing is broken. Create or change what the brief")
-		fmt.Fprintln(w, "asks for, with the names it gives; `sev check` grades the result by how it")
-		fmt.Fprintln(w, "behaves, and what the brief says to leave alone has to stay as it is.")
+	} else {
+		fmt.Fprintf(w, "%s  (%s)\n", spec.Title, spec.ID)
+		fmt.Fprintf(w, "Level: %s   Time limit: %s   Type: %s\n\n", spec.Level, spec.TimeLimit, spec.Type)
+		fmt.Fprintln(w, strings.TrimSpace(spec.Description))
 		fmt.Fprintln(w)
-	}
-	if spec.Type == scenario.TypeGuided {
-		fmt.Fprintf(w, "This is a guided walkthrough (%d steps): work through each step in order\n", len(spec.Steps))
-		fmt.Fprintln(w, "and run `sev check` to verify progress and reveal the next step.")
-		fmt.Fprintln(w)
+		if spec.Type == scenario.TypeCTF {
+			fmt.Fprintln(w, "This is a capture-the-flag scenario: find the flag (it looks like")
+			fmt.Fprintln(w, "sev{0123456789abcdef} and is different in every session) and submit it with")
+			fmt.Fprintln(w, "`sev check --flag sev{...}`. The brief says what must stay intact.")
+			fmt.Fprintln(w)
+		}
+		if spec.Type == scenario.TypeTask {
+			fmt.Fprintln(w, "This is a build task: nothing is broken. Create or change what the brief")
+			fmt.Fprintln(w, "asks for, with the names it gives; `sev check` grades the result by how it")
+			fmt.Fprintln(w, "behaves, and what the brief says to leave alone has to stay as it is.")
+			fmt.Fprintln(w)
+		}
+		if spec.Type == scenario.TypeGuided {
+			fmt.Fprintf(w, "This is a guided walkthrough (%d steps): work through each step in order\n", len(spec.Steps))
+			fmt.Fprintln(w, "and run `sev check` to verify progress and reveal the next step.")
+			fmt.Fprintln(w)
+		}
 	}
 	switch spec.EffectiveRuntime() {
 	case scenario.RuntimeVM:
@@ -224,8 +254,12 @@ func (a *app) printBrief(spec *scenario.Spec) {
 		fmt.Fprintln(w, "and deletes the cluster on `sev stop`. The cluster gets its own kubeconfig")
 		fmt.Fprintf(w, "under %s; your ~/.kube/config is never read or written.\n", a.opts.home)
 	}
-	if spec.EffectiveFidelity() != scenario.FidelityNative && strings.TrimSpace(spec.FidelityNote) != "" {
-		fmt.Fprintf(w, "Fidelity note: %s\n", strings.TrimSpace(spec.FidelityNote))
+	if spec.EffectiveFidelity() != scenario.FidelityNative {
+		if blind {
+			fmt.Fprintf(w, "Fidelity: %s (details revealed on completion or `sev reveal`)\n", spec.EffectiveFidelity())
+		} else if strings.TrimSpace(spec.FidelityNote) != "" {
+			fmt.Fprintf(w, "Fidelity note: %s\n", strings.TrimSpace(spec.FidelityNote))
+		}
 	}
 	fmt.Fprintln(w)
 }

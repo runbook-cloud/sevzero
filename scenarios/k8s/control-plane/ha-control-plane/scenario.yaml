@@ -16,6 +16,10 @@ description: |
   Repair the static pod manifest itself rather than working around it with
   extra kubeconfig copies or removing the manifest. Do not modify
   Deployment phoenix-api in namespace ledger.
+symptom: >-
+  Pager alert: phoenix-api in namespace ledger is still answering, but cluster
+  health checks report loss of full multi-master redundancy with a failing
+  system component in kube-system.
 track: k8s
 topic: control-plane
 level: advanced

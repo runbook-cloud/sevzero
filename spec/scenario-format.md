@@ -25,6 +25,8 @@ id: linux/process/runaway-logger      # track/topic/name, matches directory path
 title: The log that would not stop    # 3-80 chars
 description: |                        # 20-2000 chars, Markdown, no spoilers
   The brief the user reads before starting.
+symptom: >-                           # optional, 20-600 chars, single-paragraph alert for blind mode
+  Alerts report sustained errors from the service without revealing the cause.
 track: linux                          # linux | k8s
 topic: process                        # lowercase, digits, dashes
 level: intermediate                   # beginner | intermediate | advanced
@@ -68,7 +70,13 @@ Whenever `fidelity` is `approximated` or `simulated`, `fidelity_note` (20-300 ch
 - `date`: incident date in `YYYY-MM-DD` format.
 - `summary`: 20-240 character single-line summary.
 
-To avoid spoilers, `sev start` never prints `incident.summary` or `incident.source_url`; `sev review` prints them under "Further reading" only after the session passes. Scenario descriptions, manifests, namespaces, and hints must remain original and free of third-party company names.
+To avoid spoilers, `sev start` never prints `incident.summary` or `incident.source_url`; `sev review` prints them under "Further reading" only after the session passes. For blind incident replays whose short name starts with `replay-`, `docs/scenarios.md` and `sev list --json` also omit postmortem attribution so the catalog stays neutral. Scenario descriptions, manifests, namespaces, and hints must remain original and free of third-party company names.
+
+### Blind mode (`symptom`)
+
+`symptom` is an optional single-paragraph pager-alert description (20-600 characters, no control characters, no leading or trailing whitespace) shown instead of the title, ID, level, topic, and `description` when a trainee runs `sev start --blind` or `sev mock interview --blind`. Blind mode only runs scenarios with a non-empty `symptom` and never falls back to `description`. Author `symptom` text neutrally: state observable symptoms and any non-discoverable operational constraints without naming the root cause or reusing telling words from the scenario ID or title.
+
+During an unrevealed blind drill, `sev` masks the scenario identity (and holds `fidelity_note` text, printing only a neutral non-native fidelity label) across session IDs (`blind-<hex>`), container/cluster/VM names, hostnames, environment variables (`SEV_SCENARIO_ID` is omitted for non-CTF blind runs), CLI output, `sev history`, `sev exam` scorecards, and shell completions until `sev check` passes or the trainee runs `sev reveal`.
 
 ### Exam tags
 

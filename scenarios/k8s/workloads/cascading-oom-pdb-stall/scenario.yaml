@@ -16,6 +16,10 @@ description: |
     maxUnavailable: 1) while allowing 1 disruption.
   - Leave deploy/phoenix-api at 2 replicas with its original image, args, and
     securityContext; do not delete phoenix-api-pdb or modify phoenix-web.
+symptom: >-
+  Pager alert: the backend service in namespace ledger is crash-looping and
+  failing requests from phoenix-web, while routine cluster maintenance drains
+  are also being blocked.
 track: k8s
 topic: workloads
 level: intermediate

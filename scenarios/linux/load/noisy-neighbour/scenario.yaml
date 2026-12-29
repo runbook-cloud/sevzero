@@ -20,6 +20,10 @@ description: |
   must keep updating. Fixed means the status file reports the latency at
   or near baseline, sample after sample, with nothing left to bring the
   load back.
+symptom: >-
+  Pager alert: phoenix-api on this host is still answering, but response times
+  have jumped several times above baseline and /var/lib/ledger/status/api.status
+  has stayed red for hours.
 track: linux
 topic: load
 level: intermediate

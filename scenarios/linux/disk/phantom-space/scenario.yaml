@@ -10,6 +10,10 @@ description: |
   running: a restart drops its in-memory batch, so the service owner has
   vetoed one. Reclaim the space and make sure new audit records land in a
   real file again.
+symptom: >-
+  Pager alert: free capacity on this host is dropping steadily, and the
+  expected compliance output under /var/log/ledger is missing even though
+  phoenix-audit is still up.
 track: linux
 topic: disk
 level: intermediate

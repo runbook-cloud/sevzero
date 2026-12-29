@@ -21,6 +21,10 @@ description: |
     `/etc/systemd/network/50-cni0.network` and `wren-cni-routes.service`
     intact, and do not modify, scale, or recreate `phoenix-api` or
     `phoenix-web`.
+symptom: >-
+  Pager alert: following routine maintenance on this host, phoenix-web in
+  namespace ledger can no longer reach phoenix-api on port 8080 even though all
+  Kubernetes workloads and endpoints appear healthy.
 track: k8s
 topic: networking
 level: advanced

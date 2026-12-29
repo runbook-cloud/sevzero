@@ -145,7 +145,7 @@ prints the corresponding sev quiz command.`,
 			fmt.Fprintln(a.out)
 			ctx, cancel := signalContext(cmd.Context())
 			defer cancel()
-			return a.startScenario(ctx, rec.ScenarioID, yes, noShell)
+			return a.startScenario(ctx, rec.ScenarioID, yes, noShell, false)
 		},
 	}
 	cmd.Flags().BoolVar(&start, "start", false, "immediately start the recommended hands-on scenario")

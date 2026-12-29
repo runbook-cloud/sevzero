@@ -20,6 +20,10 @@ description: |
   - Keep DaemonSet wren-telemetry running on every node with its original
     image, command, and securityContext. Leave phoenix-api, phoenix-web,
     and their Services and RBAC in namespace ledger untouched.
+symptom: >-
+  Pager alert: phoenix-web in namespace ledger is logging HTTP 429 responses
+  while querying cluster endpoints, stalling backend traffic, and a newly
+  deployed DaemonSet in namespace wren is seeing similar errors.
 track: k8s
 topic: control-plane
 level: advanced

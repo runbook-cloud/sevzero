@@ -17,6 +17,10 @@ description: |
   Repair what is broken, where it is broken. A second scheduler, pods
   placed by hand and a changed Deployment are not repairs; phoenix-api's
   Deployment is not to be touched.
+symptom: >-
+  Pager alert: two new replicas of phoenix-api in namespace ledger have failed
+  to start since the latest change, with no pod events appearing even though
+  cluster capacity is available.
 track: k8s
 topic: control-plane
 level: intermediate

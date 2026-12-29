@@ -46,7 +46,7 @@ func newHintCmd(a *app) *cobra.Command {
 			if err := store.Save(sess); err != nil {
 				return err
 			}
-			return store.Record(session.Record{Event: "hint", SessionID: sess.ID, ScenarioID: spec.ID, Detail: fmt.Sprintf("%d/%d", sess.HintsUsed, total)})
+			return store.Record(session.Record{Event: "hint", SessionID: sess.ID, ScenarioID: spec.ID, Blind: sess.Blind, Detail: fmt.Sprintf("%d/%d", sess.HintsUsed, total)})
 		},
 	}
 	cmd.Flags().StringVar(&sessionID, "session", "", "session id (needed when several sessions are active)")

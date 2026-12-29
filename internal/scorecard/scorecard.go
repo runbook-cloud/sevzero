@@ -153,8 +153,16 @@ func Build(e *exam.Exam, specs []*scenario.Spec, bank *quiz.Bank, records []sess
 
 // scenarioStates reads check and hint events. A session is clean when one of
 // its checks passed inside the limit and no hint was recorded in that
-// session before the pass.
+// session before the pass. Unrevealed blind-mode checks are excluded until
+// that session passes or is explicitly revealed so failed mid-drill checks do
+// not leak scenario identity in scorecards.
 func scenarioStates(records []session.Record) map[string]State {
+	revealed := map[string]bool{}
+	for _, r := range records {
+		if r.Event == "reveal" || (r.Event == "check" && r.Passed != nil && *r.Passed) {
+			revealed[r.SessionID] = true
+		}
+	}
 	states := map[string]State{}
 	hinted := map[string]bool{}
 	for _, r := range records {
@@ -163,6 +171,9 @@ func scenarioStates(records []session.Record) map[string]State {
 			hinted[r.SessionID] = true
 		case "check":
 			if strings.HasPrefix(r.ScenarioID, "quiz/") {
+				continue
+			}
+			if r.Blind && !revealed[r.SessionID] {
 				continue
 			}
 			clean := r.Passed != nil && *r.Passed && r.WithinLimit != nil && *r.WithinLimit && !hinted[r.SessionID]
