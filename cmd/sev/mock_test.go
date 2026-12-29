@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/runbook-cloud/sevzero/internal/exam"
 	"github.com/runbook-cloud/sevzero/internal/mock"
 	"github.com/runbook-cloud/sevzero/internal/runtime"
 	"github.com/runbook-cloud/sevzero/internal/scenario"
@@ -822,5 +823,85 @@ func TestMockInterviewRoleFlag(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "Interview drill (sre), started") {
 		t.Fatalf("expected role in status output:\n%s", out.String())
+	}
+}
+
+func TestMockPracticeTrackSreOmitsCertPassMarkAndUsesAllPassed(t *testing.T) {
+	a, _, now, out, _ := newTestMockEnv(t)
+	writeTestScenario(t, a.opts.scenariosDir, "linux/disk/sre-disk", "15m", []string{"sre/linux-troubleshooting"}, false)
+	writeTestScenario(t, a.opts.scenariosDir, "k8s/networking/sre-net", "15m", []string{"sre/networking"}, false)
+
+	// Start a practice track sitting for sre.
+	out.Reset()
+	if err := runMockCmd(a, "sre", "--minutes", "40", "--seed", "1"); err != nil {
+		t.Fatalf("sev mock sre: %v", err)
+	}
+	startOut := out.String()
+	for _, want := range []string{"Site Reliability Engineering, practice sitting:", "SRE practice sitting, started", "of the practice track by weight"} {
+		if !strings.Contains(startOut, want) {
+			t.Errorf("mock sre start output missing %q:\n%s", want, startOut)
+		}
+	}
+
+	// Pass all drawn scenarios via mock next, then check completion summary and --end record.
+	sitting, err := mock.Load(a.opts.home)
+	if err != nil || sitting == nil || len(sitting.Items) == 0 {
+		t.Fatalf("Load sre sitting: %v, %v", sitting, err)
+	}
+	for i, it := range sitting.Items {
+		*now = now.Add(time.Minute)
+		sid := fmt.Sprintf("sre-sess-%d", i)
+		_ = a.store().Record(session.Record{At: *now, Event: "start", SessionID: sid, ScenarioID: it.Scenario})
+		*now = now.Add(2 * time.Minute)
+		_ = a.store().Record(session.Record{At: *now, Event: "check", SessionID: sid, ScenarioID: it.Scenario, Passed: boolPtr(true)})
+	}
+
+	out.Reset()
+	if err := runMockCmd(a, "next", "--no-shell"); err != nil {
+		t.Fatalf("sev mock next after all sre passed: %v", err)
+	}
+	nextOut := out.String()
+	if !strings.Contains(nextOut, "practice sitting have passed") || !strings.Contains(nextOut, trackCaveat) {
+		t.Errorf("unexpected sre mock next output:\n%s", nextOut)
+	}
+	if strings.Contains(nextOut, "Linux Foundation") || strings.Contains(nextOut, mockCaveat) {
+		t.Errorf("sre mock next output must not mention Linux Foundation or cert caveat:\n%s", nextOut)
+	}
+
+	// Close early with --end: no Linux Foundation line, records Passed=true when all passed.
+	out.Reset()
+	if err := runMockCmd(a, "--end"); err != nil {
+		t.Fatalf("sev mock --end for sre: %v", err)
+	}
+	endOut := out.String()
+	if !strings.Contains(endOut, trackCaveat) {
+		t.Errorf("sre mock --end missing trackCaveat:\n%s", endOut)
+	}
+	if strings.Contains(endOut, "Linux Foundation") || strings.Contains(endOut, mockCaveat) {
+		t.Errorf("sre mock --end must not mention Linux Foundation or cert caveat:\n%s", endOut)
+	}
+	records, err := a.store().Records()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundMock bool
+	for _, r := range records {
+		if r.Event == "mock" && r.ScenarioID == "mock/sre" {
+			foundMock = true
+			if r.Passed == nil || !*r.Passed {
+				t.Errorf("mock/sre record Passed = %v, want true when all scenarios passed", r.Passed)
+			}
+		}
+	}
+	if !foundMock {
+		t.Errorf("expected mock/sre record in runs.jsonl")
+	}
+
+	// Verify passLine directly returns empty for practice tracks and keeps LF FAQ for ckne.
+	if got := passLine(&exam.Exam{ID: "sre", IsTrack: true, PassMark: 0}, 80); got != "" {
+		t.Errorf("passLine(sre) = %q, want empty", got)
+	}
+	if got := passLine(&exam.Exam{ID: "ckne", IsTrack: false, PassMark: 0}, 80); !strings.Contains(got, "Linux Foundation") {
+		t.Errorf("passLine(ckne) = %q, want Linux Foundation FAQ note", got)
 	}
 }

@@ -27,3 +27,4 @@ type: fix
 exams:
   - cka/workloads-and-scheduling
   - ckad/application-design-and-build
+  - sre/networking

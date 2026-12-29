@@ -20,8 +20,8 @@ Kubestronaut requires all CNCF Kubernetes certifications: five exams (`KCNA`, `K
 
 ## How exam practice works
 
-- **Exam registry:** `internal/exam` stores all six Kubestronaut exams (transcribed from <https://github.com/cncf/curriculum>) and `LFCS` (following the Linux Foundation LFCS Domains & Competencies blueprint), with domain weights tested to sum to 100 and tracked per entry in `Revision`.
-- **Scenario tagging:** Scenarios stay filed by failure domain; `scenario.yaml` adds an optional `exams` list of up to six `exam/domain` references.
+- **Exam registry:** `internal/exam` stores all six Kubestronaut exams (transcribed from <https://github.com/cncf/curriculum>) and `LFCS` (following the Linux Foundation LFCS Domains & Competencies blueprint), with domain weights tested to sum to 100 and tracked per entry in `Revision`. It also defines original non-certification practice tracks (such as `sre`, marked `IsTrack: true`) with no certification pass mark, kept separate from certification tables, zero-arg `sev next`, and default `sev history` weakest-domain views.
+- **Scenario tagging:** Scenarios stay filed by failure domain; `scenario.yaml` adds an optional `exams` list of up to six `exam/domain` references (certification exams or practice tracks).
 - **Build tasks:** Hands-on exams primarily ask to create rather than repair. `type: task` ([spec/scenario-format.md](../spec/scenario-format.md)) uses the same fail-on-start / pass-after-solution validation loop and grades behaviour first.
 - **Question banks:** `quizzes/<exam>.yaml` holds original four-option questions with one answer, an explanation, and an official doc reference. `sev quiz <exam>` shuffles options.
 - **Scorecard:** `sev exam <exam>` shows each domain's weight, items, and status from `~/.sevzero/runs.jsonl`.
@@ -33,7 +33,7 @@ Kubestronaut requires all CNCF Kubernetes certifications: five exams (`KCNA`, `K
 - **Clean question:** latest answer is correct.
 - **Readiness:** sum over domains of `weight × clean_share` (empty domains contribute zero).
 
-Readiness measures your practice on what this repository contains—never a prediction of an exam score. A domain with one scenario counts as covered even if other competencies are absent, and real exam tasks differ from those rehearsed here. 100% readiness means nothing remains in this repo to practise, not that the exam holds no surprises.
+Readiness measures your practice on what this repository contains—never a prediction of an exam or interview score. This disclaimer applies equally to certification exams and non-certification practice tracks (`sre`). A domain with one scenario counts as covered even if other competencies are absent, and real exam tasks or production incidents differ from those rehearsed here. 100% readiness means nothing remains in this repo to practise, not that the exam or on-call shift holds no surprises.
 
 `sevzero` is an independent open-source project and is not affiliated with, sponsored by, or endorsed by the Cloud Native Computing Foundation (CNCF) or the Linux Foundation. Kubernetes, CNCF, Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are registered trademarks or trademarks of the Linux Foundation.
 
@@ -194,6 +194,31 @@ LFCS scenarios run inside hardened Docker containers today (non-root, dropped ca
 | Monitor and troubleshoot performance, constraints, SSL/TLS certificates, and basic Git workflows | `linux/files/git-hotfix-release`, `linux/limits/too-many-shards`, `linux/load/noisy-neighbour`, `linux/tls/missing-intermediate`, `linux/tls/renewed-not-installed`, `linux/tls/rotated-root`, `linux/tls/served-not-stored` | |
 | **Users and Groups (10%)** | | |
 | File permissions, ownership, and resource limits | `linux/files/build-log-archive`, `linux/limits/too-many-shards`, `linux/permissions/read-only-exports`, `linux/permissions/too-open-to-start` | Local user/group lifecycle, `/etc/sudoers`, LDAP *(runtime: VM)* |
+
+## Practice tracks
+
+Practice tracks are original `sevzero` curricula (`IsTrack: true` in `internal/exam`) designed for on-call and SRE/DevOps/Platform interview preparation. They are not CNCF or Linux Foundation certifications, carry no certification pass mark, and are kept separate from Kubestronaut and LFCS tables and zero-argument `sev next` recommendations. Use `sev exam sre`, `sev list --exam sre`, `sev next sre`, `sev mock sre`, and `sev history --exam sre` to work through the track.
+
+<!-- gen:track-counts -->
+| Track | Format | Time | Scenarios | Domains | Name |
+|---|---|---|---:|---|---|
+| `sre` | hands-on | 90m | 46 | 8/8 | Site Reliability Engineering |
+<!-- /gen -->
+
+### SRE
+
+The `sre` track tags hands-on `fix` scenarios across eight weighted operational domains (`Revision: sevzero-sre-v1`). Planned additions—blind-mode troubleshooting (`--blind`), post-pass debriefs (`sev debrief`), incident response drills (`sev incident`), and concept/command recall drills (`sev explain`)—will layer onto this track without changing certification scoring.
+
+| Domain (Weight) | Covered by | Open |
+|---|---|---|
+| **Linux Troubleshooting (20%)** | `linux/disk/phantom-space`, `linux/disk/cascading-log-and-service`, `linux/io/flaky-writes`, `linux/limits/too-many-shards`, `linux/load/noisy-neighbour`, `linux/process/batch-at-full-priority`, `linux/process/runaway-logger`, `linux/systemd/failed-service-unit`, `linux/time/three-days-behind`, `linux/scheduling/works-by-hand`, `k8s/resources/oom-every-minute` | Advanced Linux troubleshooting across processes, memory, disk, limits, and I/O |
+| **Networking (15%)** | `k8s/networking/dns-retry-storm`, `k8s/networking/networkd-flushes-cilium-routes`, `k8s/networking/cascading-dns-and-service`, `k8s/networking/packet-path-debug`, `k8s/networking/fix-node-route-drop`, `k8s/networking/fix-kube-proxy-cidr`, `k8s/networking/cilium-fqdn-dns-blocked`, `k8s/networking/cilium-l7-policy-mismatch`, `k8s/networking/default-deny-dns`, `k8s/networking/latency-left-behind`, `k8s/networking/one-in-three`, `k8s/networking/chaos-http-abort`, `k8s/dns/stub-zone-nowhere`, `k8s/dns/chaos-dns-error`, `k8s/gateway/expired-certificate`, `k8s/gateway/certificate-next-door`, `k8s/tls/stale-bundle`, `linux/dns/name-not-found`, `linux/network/toxic-upstream`, `linux/tls/missing-intermediate`, `linux/tls/renewed-not-installed`, `linux/tls/rotated-root` | BGP and multi-site routing, high-load connection and packet-path diagnostics |
+| **Controllers (15%)** | `k8s/extensions/never-scheduled` | Reconciliation bugs, ownership conflicts, and stuck finalizers |
+| **Control Plane (15%)** | `k8s/control-plane/broken-kubelet`, `k8s/control-plane/ha-control-plane`, `k8s/control-plane/pending-forever`, `k8s/control-plane/restore-etcd-snapshot`, `k8s/control-plane/telemetry-api-storm` | Additional API server, etcd, scheduler, and kubelet failure modes |
+| **Observability (10%)** | `k8s/observability/one-of-five`, `k8s/observability/top-memory-consumer` | Alerting and distributed tracing troubleshooting |
+| **Delivery (10%)** | `k8s/workloads/stuck-rollout`, `k8s/workloads/cascading-oom-pdb-stall` | Canary rollout and upgrade troubleshooting |
+| **Scale and Batch (10%)** | `k8s/resources/over-quota`, `k8s/resources/hpa-not-scaling`, `k8s/scheduling/nowhere-to-run` | Large-cluster scale and batch job queue troubleshooting |
+| **Incident Response (5%)** | `k8s/control-plane/telemetry-api-storm`, `k8s/networking/dns-retry-storm`, `k8s/networking/networkd-flushes-cilium-routes`, `k8s/networking/cascading-dns-and-service`, `k8s/workloads/cascading-oom-pdb-stall`, `linux/disk/cascading-log-and-service` | Multi-fault incidents and additional public-postmortem replays |
 
 ## Runtime boundaries and open work
 

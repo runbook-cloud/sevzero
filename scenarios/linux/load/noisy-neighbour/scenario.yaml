@@ -33,3 +33,4 @@ privileges: []
 exams:
   - lfcs/operations-deployment
   - lfcs/essential-commands
+  - sre/linux-troubleshooting

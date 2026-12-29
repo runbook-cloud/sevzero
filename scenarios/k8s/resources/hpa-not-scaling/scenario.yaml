@@ -38,3 +38,4 @@ hints:
 exams:
   - cka/workloads-and-scheduling
   - cka/troubleshooting
+  - sre/scale-and-batch

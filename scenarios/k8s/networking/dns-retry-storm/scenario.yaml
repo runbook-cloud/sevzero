@@ -30,6 +30,8 @@ exams:
   - cka/troubleshooting
   - ckad/services-and-networking
   - ckne/service-networking-and-dns
+  - sre/networking
+  - sre/incident-response
 fidelity: simulated
 fidelity_note: "External partner DNS endpoints (*.rates.partner.internal) are simulated by a local CoreDNS template zone backed by phoenix-api rather than external upstream DNS servers."
 incident:

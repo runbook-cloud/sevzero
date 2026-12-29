@@ -13,7 +13,7 @@ A local-first flight simulator for Linux and Kubernetes troubleshooting — real
 
 - **Catalog:** <!-- gen:scenario-counts -->**176 scenarios** across 30 topics (`74` `fix`, `90` `task`, `5` `ctf`, `7` `guided`)<!-- /gen --> — see [docs/scenarios.md](docs/scenarios.md)
 - **Quizzes:** <!-- gen:quiz-counts -->**400 multiple-choice questions** (`200` KCNA, `200` KCSA)<!-- /gen -->
-- **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings
+- **Exams:** **All 6 Kubestronaut exams + LFCS** mapped with domain scorecards and timed mock sittings, plus an original **`sre` practice track** for on-call and interview troubleshooting
 
 `sevzero` is an independent project and is not affiliated with or endorsed by the CNCF or the Linux Foundation; Kubestronaut, KCNA, KCSA, CKA, CKAD, CKS, CKNE, and LFCS are trademarks of the Linux Foundation.
 
@@ -35,7 +35,7 @@ Start a scenario or exam workflow:
 ./bin/sev start runaway-logger   # Linux lab (~5s, Docker only)
 ./bin/sev start missing-key      # Kubernetes lab (~1 min kind cluster)
 ./bin/sev exam                   # all 6 Kubestronaut exams + LFCS readiness
-./bin/sev list --exam cka        # hands-on scenarios (cka, ckad, cks, ckne, lfcs)
+./bin/sev list --exam cka        # hands-on scenarios (cka, ckad, cks, ckne, lfcs, sre)
 ./bin/sev quiz kcna              # multiple-choice drill (kcna, kcsa)
 ./bin/sev mock cks               # timed exam sitting
 ```
@@ -72,26 +72,26 @@ Scenarios and question banks map to all six CNCF Kubestronaut exams, including C
 | `lfcs` | hands-on | 120m | 41 | 0 | 5/5 | Linux Foundation Certified System Administrator |
 <!-- /gen -->
 
-- `sev exam <exam>` shows domain weights and progress.
-- `sev mock <exam>` draws a domain-weighted sitting (60 questions for `kcna`/`kcsa`; a playlist filling 90% of the clock for hands-on exams). Pass `--short` to prefer `<= 15m` scenarios while preserving domain weights, `--warm` to reuse a single warm `kind` cluster across compatible scenarios, and use `sev mock next` to advance; cluster and scenario startup time is credited back to the mock clock.
-- Readiness and mock scores measure practice on this repository's material, not an exam prediction. See [docs/exam-coverage.md](docs/exam-coverage.md) for the competency map and VM-only topics.
+- `sev exam <exam>` shows domain weights and progress; `sev exam sre` shows the non-certification SRE practice track separately from Kubestronaut and LFCS certifications.
+- `sev mock <exam>` draws a domain-weighted sitting (60 questions for `kcna`/`kcsa`; a playlist filling 90% of the clock for hands-on exams and the `sre` practice track). Pass `--short` to prefer `<= 15m` scenarios while preserving domain weights, `--warm` to reuse a single warm `kind` cluster across compatible scenarios, and use `sev mock next` to advance; cluster and scenario startup time is credited back to the mock clock.
+- Readiness and mock scores measure practice on this repository's material, not an exam or interview prediction. See [docs/exam-coverage.md](docs/exam-coverage.md) for the competency map, `sre` practice track coverage, and VM-only topics.
 
 ## Commands
 
 | Command | Description |
 |---|---|
-| `sev list` | List scenarios and active sessions (`--json`, `--exam <exam>`). |
+| `sev list` | List scenarios and active sessions (`--json`, `--exam <exam\|track>`). |
 | `sev start <scenario>` | Build or break the environment and open a shell (`--no-shell`, `--yes`). |
 | `sev shell` | Re-attach to the session, or attach to a kind node with `--node <node>` (`worker`, `control-plane3`). |
 | `sev check` | Grade a fix, build task, or CTF flag (`--flag sev{...}`). |
 | `sev hint` | Reveal the next hint (recorded in run history; `--all` shows all hints). |
 | `sev stop` | Tear down the container, kind cluster, or VM (`--all` stops every session). |
-| `sev exam [<exam>]` | Show all Kubestronaut and LFCS exams or one exam's domain scorecard. |
-| `sev next [<exam>]` | Recommend the highest-impact next scenario or quiz domain (`--start`, `--short`, `--level <lvl>`, `--json`). With no exam, picks the lowest-readiness hands-on exam. |
+| `sev exam [<exam\|track>]` | Show Kubestronaut exams, LFCS, and practice tracks (`sre`), or one domain scorecard. |
+| `sev next [<exam\|track>]` | Recommend the highest-impact next scenario or quiz domain (`--start`, `--short`, `--level <lvl>`, `--json`). With no argument, picks the lowest-readiness hands-on certification exam; pass `sre` explicitly for the SRE track. |
 | `sev quiz <exam>` | Practice multiple-choice questions with explanations and doc links (`--count N`, `--all`, `--domain <slug>`). |
-| `sev mock [<exam>\|interview]` | Start or inspect a timed exam sitting or 60m mixed interview drill (`--role sre\|platform\|devops` for a focused 45m interview drill, `--minutes N`, `--questions N`, `--short`, `--warm`, `--end`). |
+| `sev mock [<exam\|sre\|interview>]` | Start or inspect a timed exam sitting, SRE practice sitting, or 60m mixed interview drill (`--role sre\|platform\|devops` for a focused 45m interview drill, `--minutes N`, `--questions N`, `--short`, `--warm`, `--end`). |
 | `sev mock next` | Stop a passed mock session and start the next unpassed scenario (`--stop-previous`, `--no-shell`). |
-| `sev history` | Show recent runs, pass rate, average solve time, and weakest exam domains (`--exam <exam>`, `--failed`, `--limit N`, `--json`). |
+| `sev history` | Show recent runs, pass rate, average solve time, and weakest exam domains (`--exam <exam\|track>`, `--failed`, `--limit N`, `--json`). |
 | `sev review [<id>]` | Review a session's post-mortem summary (including a triage scorecard: inspect/mutate balance, check attempts, blind repeats) and transcript (`--tail N`, `--raw`), or export a local Markdown runbook from a passed session (`--export-runbook`, `--out <path>`, `--force`). |
 | `sev init` | Clone or update scenarios and quizzes into `~/.sevzero/repo` (`--dir <path>`, `--ref <tag\|branch>`). |
 | `sev validate <target>` | Verify start -> fail -> solution -> pass -> stop (`<scenario>`, `--all`, `--since <rev>`, `--list`). |
@@ -124,7 +124,7 @@ Linux scenario containers run as non-root with all capabilities dropped, `no-new
 - **No access to your real clusters or hosts:** `sevzero` never runs chaos, grading checks, or even read-only inspection against user clusters, and never reads or modifies `~/.kube/config`. Every session runs inside a disposable local sandbox.
 - **Not a production chaos platform:** `sevzero` is a local training simulator, not a replacement for running Chaos Mesh, Litmus, or platform resilience tests in staging or production.
 - **No perfect kernel or hardware fidelity in containers or `kind`:** Docker containers and `kind` nodes share one host Linux kernel and a single Docker bridge, so low-level kernel, NIC, and L2 behaviors are approximated. See [docs/fidelity.md](docs/fidelity.md) for exact boundaries.
-- **Not an official exam simulator or score predictor:** readiness and mock scores measure practice on this repository's material only and do not predict certification exam results.
+- **Not an official exam simulator or score predictor:** readiness and mock scores across certification exams and practice tracks measure practice on this repository's material only and do not predict certification exam or interview results.
 
 ## Verification
 
@@ -151,7 +151,8 @@ Every pull request and push to `main` is verified in [GitHub Actions](https://gi
 
 Focused on practical Linux and Kubernetes troubleshooting for exams, interviews, and day-to-day on-call work:
 
-- **Deeper incident and interview drills:** more cascading multi-root-cause outages and public-postmortem replays, continued migration of legacy `check.sh` labs to declarative `checks.yaml` graders, and richer `sev review` debriefs.
+- **SRE and interview drills:** expand the eight-domain `sre` practice track with additional repair and incident-replay scenarios, add blind-mode troubleshooting (`--blind`) and post-pass structured debriefs (`sev debrief`), add `sev incident` response and handover drills, and add `sev explain` concept and command recall drills with spaced repetition.
+- **Declarative graders:** continue migrating legacy `check.sh` labs to declarative `checks.yaml` graders with `negative:` shortcut regression coverage.
 - **Multi-node Linux VM tier:** once the weekly `macos-15` Lima VM CI lane (`vm-validate.yml`) has proven stable, add an opt-in multi-node Lima VM cluster tier for HA control-plane, etcd quorum, and multi-host CNI networking drills, plus remaining LFCS host topics (`SELinux`, `autofs`, `libvirt`).
 - **Exam banks and packs:** larger KCNA and KCSA question banks (300+ each), external scenario packs (`sev init --pack`), and OpenSSF Best Practices Gold.
 

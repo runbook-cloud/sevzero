@@ -17,7 +17,7 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
   │     ├── kind/           Kubernetes track: throwaway kind cluster lifecycle, session-private kubeconfig, node shell
   │     └── vm/             VM runtime: disposable Lima VMs (vz/qemu), SHA-512 pinned Debian 13 images, extra disks, zero host mounts
   ├── internal/session/     session state, countdown clock, shell transcripts (script(1)), runs.jsonl persistence
-  ├── internal/exam/        curriculum registry (KCNA, KCSA, CKA, CKAD, CKS, CKNE, LFCS) with domain weights
+  ├── internal/exam/        curriculum registry (KCNA, KCSA, CKA, CKAD, CKS, CKNE, LFCS) and non-certification practice tracks (sre) with domain weights
   ├── internal/quiz/        YAML multiple-choice question bank loader and interactive ask loop
   ├── internal/scorecard/   domain coverage and practice readiness calculation from runs.jsonl
   ├── internal/mock/        timed exam sittings and mixed SRE interview playlists (--short, --warm, --role)
@@ -47,6 +47,28 @@ cmd/sev/                    CLI entry points (start, shell, check, hint, stop, e
    session identity.
 5. **Teardown (`sev stop`):** Removes managed containers or deletes the
    throwaway `kind` cluster and records the run outcome in `~/.sevzero/runs.jsonl`.
+
+## Scope and non-goals
+
+`sevzero` supports four practice workflows over the same local sandbox and
+`runs.jsonl` history:
+
+- **Certification prep:** domain scorecards, multiple-choice banks (`KCNA`,
+  `KCSA`), and timed mocks across all six CNCF Kubestronaut exams and LFCS.
+- **SRE practice track (`sre`):** an original eight-domain, non-certification
+  hands-on track registered in `internal/exam` (`IsTrack: true`) and kept
+  separate from certification tables, pass-mark lines, and zero-argument
+  `sev next` recommendations.
+- **Interview and on-call drills:** timed mixed drills (`sev mock interview`),
+  transcript post-mortems, and runbook export (`sev review`), with planned
+  additions for blind-mode troubleshooting, post-pass structured debriefs,
+  incident response workflows (`sev incident`), and concept/command recall
+  drills (`sev explain`).
+
+Across all workflows, `sevzero` stays strictly local and read-isolated from
+live infrastructure: it never touches `~/.kube/config` or production hosts,
+documents runtime fidelity boundaries honestly, and treats all readiness and
+mock scores as measurements of practice on this repository's material only.
 
 ## Verification and quality architecture
 

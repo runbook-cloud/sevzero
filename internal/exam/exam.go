@@ -1,16 +1,18 @@
-// Package exam is the registry of the certification exams sevzero has
-// practice material for: the six CNCF Kubestronaut exams and the Linux
-// Foundation Certified System Administrator (LFCS) exam, their domains, and
-// the weight each domain carries. Scenarios and quiz questions point at a
-// domain with a reference such as ckne/service-networking-and-dns or
-// lfcs/operations-deployment; the scorecard (sev exam) weighs results by the
-// same table.
+// Package exam is the registry of the certification exams and practice tracks
+// sevzero has practice material for: the six CNCF Kubestronaut exams, the
+// Linux Foundation Certified System Administrator (LFCS) exam, and original
+// non-certification practice tracks (such as sre), their domains, and the
+// weight each domain carries. Scenarios and quiz questions point at a domain
+// with a reference such as ckne/service-networking-and-dns,
+// lfcs/operations-deployment, or sre/linux-troubleshooting; the scorecard
+// (sev exam) weighs results by the same table.
 //
 // Kubestronaut domains, weights and competencies are transcribed from the
 // curricula CNCF publishes at https://github.com/cncf/curriculum. LFCS
 // domains and competencies follow the Linux Foundation LFCS exam blueprint.
-// When a curriculum changes, this file changes with it and Revision says
-// which one it follows.
+// Practice tracks (IsTrack == true) are original sevzero curricula with no
+// certification pass mark. When a curriculum changes, this file changes with
+// it and Revision says which one it follows.
 package exam
 
 import (
@@ -37,15 +39,20 @@ type Domain struct {
 	Competencies []string
 }
 
-// Exam is one certification.
+// Exam is one certification exam or practice track.
 type Exam struct {
 	ID       string
 	Name     string
 	Format   string
 	Minutes  int
-	Revision string // the curriculum file this follows
+	Revision string // the curriculum file or track revision this follows
+	// IsTrack marks non-certification practice tracks (such as sre) so
+	// certification tables, pass-mark caveats, and zero-arg recommendations
+	// keep them separate from CNCF and Linux Foundation exams.
+	IsTrack bool
 	// PassMark is the score in percent that the Linux Foundation's FAQ says
-	// must be earned to pass, or 0 where its FAQ for the exam states none.
+	// must be earned to pass, or 0 where its FAQ for the exam states none
+	// (or for practice tracks, which have no certification pass mark).
 	// The curricula do not carry it; it follows
 	// https://docs.linuxfoundation.org/tc-docs/certification (the FAQ for
 	// CKA, CKAD and CKS, and the one for multiple-choice exams). A mock
@@ -103,9 +110,9 @@ func Lookup(id string) (*Exam, bool) {
 	return nil, false
 }
 
-// All returns every exam in order: the six Kubestronaut exams (two
-// multiple-choice associate exams, then four hands-on exams) followed by
-// the Linux Foundation LFCS exam.
+// All returns every registered exam and practice track in order: the six
+// Kubestronaut exams (two multiple-choice associate exams, then four hands-on
+// exams), the Linux Foundation LFCS exam, and practice tracks.
 func All() []*Exam {
 	out := make([]*Exam, len(exams))
 	for i := range exams {
@@ -114,7 +121,29 @@ func All() []*Exam {
 	return out
 }
 
-// IDs lists the exam ids in the same order as All.
+// Certifications returns only certification exams (!IsTrack) in registry order.
+func Certifications() []*Exam {
+	var out []*Exam
+	for i := range exams {
+		if !exams[i].IsTrack {
+			out = append(out, &exams[i])
+		}
+	}
+	return out
+}
+
+// Tracks returns only non-certification practice tracks (IsTrack) in registry order.
+func Tracks() []*Exam {
+	var out []*Exam
+	for i := range exams {
+		if exams[i].IsTrack {
+			out = append(out, &exams[i])
+		}
+	}
+	return out
+}
+
+// IDs lists all exam and practice track ids in the same order as All.
 func IDs() []string {
 	out := make([]string, len(exams))
 	for i := range exams {
@@ -381,6 +410,56 @@ var exams = []Exam{
 				"Configure user resource limits and privilege delegation (sudo)",
 				"Manage file permissions, ownership, and Access Control Lists (ACLs)",
 				"Configure the system to use LDAP user and group information",
+			}},
+		},
+	},
+	{
+		ID: "sre", Name: "Site Reliability Engineering", Format: FormatHandsOn, Minutes: 90,
+		IsTrack: true, Revision: "sevzero-sre-v1",
+		Domains: []Domain{
+			{Slug: "linux-troubleshooting", Name: "Linux Troubleshooting", Weight: 20, Competencies: []string{
+				"Processes, scheduling, and service failures",
+				"Memory pressure, OOM kills, and resource contention",
+				"Disk space, inodes, and filesystem recovery",
+				"Resource limits and file descriptor exhaustion",
+				"Block and filesystem I/O failures",
+			}},
+			{Slug: "networking", Name: "Networking", Weight: 15, Competencies: []string{
+				"DNS resolution, CoreDNS, and FQDN egress debugging",
+				"Node and pod routing, kube-proxy, and CNI datapaths",
+				"Packet-path capture, latency, and connection-failure triage",
+				"BGP and multi-site routing diagnostics",
+				"TLS certificate chains, rotation, and Gateway/Ingress termination",
+			}},
+			{Slug: "controllers", Name: "Controllers", Weight: 15, Competencies: []string{
+				"Controller reconciliation loops and status conditions",
+				"Ownership conflicts and field-manager fights",
+				"Stuck finalizers and resource termination",
+			}},
+			{Slug: "control-plane", Name: "Control Plane", Weight: 15, Competencies: []string{
+				"API server overload, admission, and availability",
+				"etcd quorum, snapshots, and state recovery",
+				"Scheduler failures and pod placement constraints",
+				"Kubelet health, static pods, and node registration",
+			}},
+			{Slug: "observability", Name: "Observability", Weight: 10, Competencies: []string{
+				"Metrics collection, scrape pipelines, and resource profiling",
+				"Alerting pipelines, routing, and paging accuracy",
+				"Distributed traces and network-flow visibility",
+			}},
+			{Slug: "delivery", Name: "Delivery", Weight: 10, Competencies: []string{
+				"Rolling updates, PodDisruptionBudgets, and safe rollbacks",
+				"Canary releases and progressive traffic shifting",
+				"Cluster and workload version upgrades",
+			}},
+			{Slug: "scale-and-batch", Name: "Scale and Batch", Weight: 10, Competencies: []string{
+				"Large-cluster API and scheduling bottlenecks",
+				"ResourceQuotas, autoscaling, and capacity limits",
+				"Batch job queues and workload scheduling fairness",
+			}},
+			{Slug: "incident-response", Name: "Incident Response", Weight: 5, Competencies: []string{
+				"Triaging several faults at once under time pressure",
+				"End-to-end production incident replays and recovery",
 			}},
 		},
 	},

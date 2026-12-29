@@ -33,8 +33,8 @@ func newHistoryCmd(a *app) *cobra.Command {
 to show recent attempts, clean pass rate, average solve time, and the
 curriculum domains that still need work.
 
-Use --exam to focus on one Kubestronaut exam, --failed to list only failed
-attempts, --limit to change how many rows are shown, or --json for
+Use --exam to focus on one exam or practice track, --failed to list only
+failed attempts, --limit to change how many rows are shown, or --json for
 machine-readable output.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -69,7 +69,7 @@ machine-readable output.`,
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&examID, "exam", "", "filter to one exam (kcna, kcsa, cka, ckad, cks, ckne, lfcs)")
+	cmd.Flags().StringVar(&examID, "exam", "", "filter to one exam or track (kcna, kcsa, cka, ckad, cks, ckne, lfcs, sre)")
 	_ = cmd.RegisterFlagCompletionFunc("exam", a.completeExamFlag)
 	cmd.Flags().BoolVar(&failedOnly, "failed", false, "only show failed runs")
 	cmd.Flags().IntVar(&limit, "limit", defaultHistoryLimit, "maximum number of recent runs to show (0 for all)")

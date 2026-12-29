@@ -27,3 +27,4 @@ hints:
   - "from: group gateway.networking.k8s.io, kind Gateway, namespace ledger. to: group \"\" (core), kind Secret, and the name of the one Secret: without a name the grant covers every Secret in ledger-certs."
 exams:
   - ckne/network-security-and-policy
+  - sre/networking

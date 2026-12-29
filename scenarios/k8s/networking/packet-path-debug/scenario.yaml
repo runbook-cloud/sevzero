@@ -37,3 +37,4 @@ hints:
 exams:
   - ckne/core-infrastructure-and-cni
   - cka/troubleshooting
+  - sre/networking

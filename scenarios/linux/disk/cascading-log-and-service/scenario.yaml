@@ -26,3 +26,5 @@ privileges: []
 exams:
   - lfcs/storage
   - lfcs/operations-deployment
+  - sre/linux-troubleshooting
+  - sre/incident-response

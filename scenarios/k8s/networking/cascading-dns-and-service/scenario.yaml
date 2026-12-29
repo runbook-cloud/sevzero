@@ -29,3 +29,5 @@ exams:
   - cka/troubleshooting
   - ckad/services-and-networking
   - ckne/service-networking-and-dns
+  - sre/networking
+  - sre/incident-response

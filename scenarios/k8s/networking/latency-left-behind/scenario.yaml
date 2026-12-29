@@ -34,3 +34,4 @@ hints:
 exams:
   - cka/troubleshooting
   - ckne/service-networking-and-dns
+  - sre/networking

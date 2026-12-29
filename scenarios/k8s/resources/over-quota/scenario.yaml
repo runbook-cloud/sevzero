@@ -20,3 +20,4 @@ hints:
 exams:
   - ckad/application-environment-configuration-and-security
   - cka/workloads-and-scheduling
+  - sre/scale-and-batch

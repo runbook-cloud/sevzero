@@ -185,3 +185,34 @@ func TestLoadFromStore(t *testing.T) {
 		t.Errorf("TimeLimit = %v, want 15m", time.Duration(r.Entries[0].TimeLimit))
 	}
 }
+
+func TestWeakestDomainsSeparatePracticeTrackFromCertifications(t *testing.T) {
+	base := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	specs := []*scenario.Spec{
+		{ID: "k8s/control-plane/pending-forever", Exams: []string{"cka/troubleshooting", "sre/control-plane"}},
+		{ID: "linux/disk/phantom-space", Exams: []string{"lfcs/storage", "sre/linux-troubleshooting"}},
+	}
+	records := []session.Record{
+		{At: base, Event: "check", SessionID: "s1", ScenarioID: "k8s/control-plane/pending-forever", Passed: bptr(false), Elapsed: session.Duration(3 * time.Minute), WithinLimit: bptr(true)},
+	}
+
+	unfiltered := Build(records, nil, specs, nil, Filter{})
+	for _, wd := range unfiltered.Summary.WeakestDomains {
+		if wd.ExamID == "sre" {
+			t.Errorf("unfiltered WeakestDomains unexpectedly included practice track domain: %+v", wd)
+		}
+	}
+
+	sreReport := Build(records, nil, specs, nil, Filter{ExamID: "sre"})
+	if sreReport.Summary.TotalRuns != 1 {
+		t.Fatalf("sre filter TotalRuns = %d, want 1", sreReport.Summary.TotalRuns)
+	}
+	if len(sreReport.Summary.WeakestDomains) == 0 {
+		t.Fatalf("sre filter returned no WeakestDomains")
+	}
+	for _, wd := range sreReport.Summary.WeakestDomains {
+		if wd.ExamID != "sre" {
+			t.Errorf("sre filter WeakestDomains included non-sre domain: %+v", wd)
+		}
+	}
+}

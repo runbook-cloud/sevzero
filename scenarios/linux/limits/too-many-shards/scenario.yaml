@@ -20,3 +20,4 @@ privileges: []
 exams:
   - lfcs/users-and-groups
   - lfcs/essential-commands
+  - sre/linux-troubleshooting

@@ -326,7 +326,7 @@ func computeWeakestDomains(examFilter string, specs []*scenario.Spec, bankByExam
 		}
 		targets = []*exam.Exam{e}
 	} else {
-		targets = exam.All()
+		targets = exam.Certifications()
 	}
 
 	var weak []WeakDomain

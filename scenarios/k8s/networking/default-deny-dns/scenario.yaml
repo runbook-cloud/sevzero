@@ -27,3 +27,4 @@ exams:
   - cka/servicing-and-networking
   - ckad/services-and-networking
   - cks/cluster-setup
+  - sre/networking

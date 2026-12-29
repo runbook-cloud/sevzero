@@ -34,3 +34,4 @@ hints:
   - "Scale only the runaway Deployment to 0 (`kubectl -n ledger scale deploy/<name> --replicas=0`) or delete that Deployment, wait for its pod to terminate and for `kubectl top pods -n ledger` to refresh (~15s), and leave the other three untouched."
 exams:
   - cka/troubleshooting
+  - sre/observability

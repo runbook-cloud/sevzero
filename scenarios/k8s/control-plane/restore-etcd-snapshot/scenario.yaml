@@ -34,3 +34,4 @@ hints:
 exams:
   - cka/cluster-architecture-installation-and-configuration
   - cka/troubleshooting
+  - sre/control-plane

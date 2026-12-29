@@ -35,3 +35,4 @@ hints:
   - "Remove only the /32 blackhole route matching phoenix-api's pod IP (ip route del blackhole <phoenix-api-pod-ip>/32), leave blackhole 198.51.100.0/24 intact, and delete the node-debugger pod."
 exams:
   - ckne/core-infrastructure-and-cni
+  - sre/networking

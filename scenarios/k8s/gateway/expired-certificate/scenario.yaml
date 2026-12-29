@@ -30,3 +30,4 @@ hints:
 exams:
   - ckne/network-security-and-policy
   - cka/servicing-and-networking
+  - sre/networking

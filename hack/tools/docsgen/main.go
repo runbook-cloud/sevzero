@@ -278,6 +278,8 @@ func renderRegion(relPath, name string, cat *catalog) (string, error) {
 			return renderExamCoverageTable(cat), nil
 		}
 		return renderReadmeExamTable(cat), nil
+	case "track-counts":
+		return renderTrackCountsTable(cat), nil
 	default:
 		return "", fmt.Errorf("unknown marker %q", name)
 	}
@@ -325,7 +327,7 @@ func renderScenarioCountsBlock(cat *catalog) string {
 func renderQuizCountsInline(cat *catalog) string {
 	total := 0
 	var parts []string
-	for _, e := range exam.All() {
+	for _, e := range exam.Certifications() {
 		if e.Format != exam.FormatMultipleChoice {
 			continue
 		}
@@ -338,7 +340,7 @@ func renderQuizCountsInline(cat *catalog) string {
 
 func renderQuizCountsTables(cat *catalog) string {
 	var sections []string
-	for _, e := range exam.All() {
+	for _, e := range exam.Certifications() {
 		if e.Format != exam.FormatMultipleChoice {
 			continue
 		}
@@ -437,7 +439,7 @@ func renderReadmeExamTable(cat *catalog) string {
 	var b strings.Builder
 	b.WriteString("| Exam | Format | Time | Scenarios | Questions | Domains | Name |\n")
 	b.WriteString("|---|---|---|---:|---:|---|---|\n")
-	for _, e := range exam.All() {
+	for _, e := range exam.Certifications() {
 		c := computeExamCounts(e, cat)
 		fmt.Fprintf(&b, "| `%s` | %s | %dm | %d | %d | %d/%d | %s |\n",
 			e.ID, e.Format, e.Minutes, c.scenarios, c.questions, c.coveredDomains, c.totalDomains, e.Name)
@@ -449,7 +451,7 @@ func renderExamCoverageTable(cat *catalog) string {
 	var b strings.Builder
 	b.WriteString("| Exam | Track | Format | Time | Scenarios | Questions | Domains |\n")
 	b.WriteString("|---|---|---|---|---:|---:|---|\n")
-	for _, e := range exam.All() {
+	for _, e := range exam.Certifications() {
 		c := computeExamCounts(e, cat)
 		track := "Kubestronaut"
 		if e.ID == "lfcs" {
@@ -457,6 +459,18 @@ func renderExamCoverageTable(cat *catalog) string {
 		}
 		fmt.Fprintf(&b, "| %s | %s | %s | %dm | %d | %d | %d/%d |\n",
 			strings.ToUpper(e.ID), track, e.Format, e.Minutes, c.scenarios, c.questions, c.coveredDomains, c.totalDomains)
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
+
+func renderTrackCountsTable(cat *catalog) string {
+	var b strings.Builder
+	b.WriteString("| Track | Format | Time | Scenarios | Domains | Name |\n")
+	b.WriteString("|---|---|---|---:|---|---|\n")
+	for _, e := range exam.Tracks() {
+		c := computeExamCounts(e, cat)
+		fmt.Fprintf(&b, "| `%s` | %s | %dm | %d | %d/%d | %s |\n",
+			e.ID, e.Format, e.Minutes, c.scenarios, c.coveredDomains, c.totalDomains, e.Name)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

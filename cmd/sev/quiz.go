@@ -39,8 +39,12 @@ last time, then the rest.`,
 				return fmt.Errorf("unknown exam %q (known: %s)", args[0], strings.Join(exam.IDs(), ", "))
 			}
 			if e.Format != exam.FormatMultipleChoice {
-				return fmt.Errorf("%s is a %s exam and has no multiple-choice question bank; see `sev list --exam %s`",
-					e.ID, e.Format, e.ID)
+				kind := "exam"
+				if e.IsTrack {
+					kind = "practice track"
+				}
+				return fmt.Errorf("%s is a %s %s and has no multiple-choice question bank; see `sev list --exam %s`",
+					e.ID, e.Format, kind, e.ID)
 			}
 			if err := a.requireQuizzesDir(); err != nil {
 				return err

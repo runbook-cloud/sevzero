@@ -38,7 +38,7 @@ func TestHistoryCommand(t *testing.T) {
 	homeDir := t.TempDir()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
-	writeTestScenario(t, scenariosDir, "k8s/troubleshooting/crash-pod", "15m", []string{"cka/troubleshooting"}, false)
+	writeTestScenario(t, scenariosDir, "k8s/troubleshooting/crash-pod", "15m", []string{"cka/troubleshooting", "sre/control-plane"}, false)
 	writeTestScenario(t, scenariosDir, "k8s/storage/broken-pvc", "20m", []string{"cka/storage"}, false)
 
 	store := session.NewStore(homeDir)
@@ -75,6 +75,27 @@ func TestHistoryCommand(t *testing.T) {
 			if !strings.Contains(got, want) {
 				t.Errorf("history output missing %q\ngot:\n%s", want, got)
 			}
+		}
+		if strings.Contains(got, "sre/control-plane") {
+			t.Errorf("unfiltered history should not include practice track domains in weakest exam domains:\n%s", got)
+		}
+	})
+
+	t.Run("sre practice track filter", func(t *testing.T) {
+		a, out := newHistoryTestApp(t, scenariosDir, quizzesDir, homeDir, now)
+		cmd := newHistoryCmd(a)
+		cmd.SilenceUsage = true
+		cmd.SilenceErrors = true
+		cmd.SetArgs([]string{"--exam", "sre"})
+		if err := cmd.Execute(); err != nil {
+			t.Fatalf("history --exam sre failed: %v", err)
+		}
+		got := out.String()
+		if !strings.Contains(got, "k8s/troubleshooting/crash-pod") {
+			t.Errorf("expected sre-tagged scenario in output:\n%s", got)
+		}
+		if strings.Contains(got, "k8s/storage/broken-pvc") || strings.Contains(got, "quiz/kcna/q1") {
+			t.Errorf("unexpected non-sre entries in output:\n%s", got)
 		}
 	})
 

@@ -146,3 +146,37 @@ func TestNextZeroArgsAutoPicksWeakestHandsOnExam(t *testing.T) {
 		t.Errorf("zero-arg unmatched filter = %v", err)
 	}
 }
+
+func TestNextZeroArgsSkipsPracticeTrackWhileExplicitSreWorks(t *testing.T) {
+	scenariosDir := t.TempDir()
+	quizzesDir := t.TempDir()
+	home := t.TempDir()
+	writeTestScenario(t, scenariosDir, "linux/disk/phantom-space", "15m", []string{"sre/linux-troubleshooting"}, false)
+
+	var out bytes.Buffer
+	a := &app{
+		opts: &options{scenariosDir: scenariosDir, quizzesDir: quizzesDir, home: home},
+		out:  &out,
+		err:  &out,
+	}
+
+	// Zero-arg `sev next` only considers certification exams, so it must NOT pick `sre`.
+	cmdZero := newNextCmd(a)
+	cmdZero.SilenceUsage = true
+	cmdZero.SilenceErrors = true
+	cmdZero.SetArgs([]string{})
+	if err := cmdZero.Execute(); err == nil || !strings.Contains(err.Error(), "no matching practice material") {
+		t.Fatalf("sev next (0 args) with only sre scenarios = %v (out=%q), want error", err, out.String())
+	}
+
+	// Explicit `sev next sre` works.
+	out.Reset()
+	cmdSre := newNextCmd(a)
+	cmdSre.SetArgs([]string{"sre"})
+	if err := cmdSre.Execute(); err != nil {
+		t.Fatalf("sev next sre: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "Next for SRE: linux/disk/phantom-space") {
+		t.Errorf("unexpected sre output:\n%s", out.String())
+	}
+}

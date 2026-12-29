@@ -42,6 +42,8 @@ exams:
   - cka/troubleshooting
   - ckne/core-infrastructure-and-cni
   - lfcs/networking
+  - sre/networking
+  - sre/incident-response
 fidelity: approximated
 fidelity_note: "Single-node VM approximates multi-node Cilium eBPF routing using k3s, cni0, and a policy-routed CNI table flushed by real systemd-networkd."
 incident:

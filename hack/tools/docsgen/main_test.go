@@ -40,6 +40,7 @@ incident:
 exams:
   - cka/workloads-and-scheduling
   - ckad/application-environment-configuration-and-security
+  - sre/delivery
 `)
 	writeFixtureFile(t, dir, "scenarios/linux/users/manage-local-users/scenario.yaml", `spec_version: 1
 id: linux/users/manage-local-users
@@ -113,6 +114,10 @@ stale
 stale
 <!-- /gen -->
 
+<!-- gen:track-counts -->
+stale
+<!-- /gen -->
+
 <!-- gen:quiz-counts -->
 stale
 <!-- /gen -->
@@ -166,6 +171,9 @@ func TestGenerateAndCheckAndDriftDetection(t *testing.T) {
 	if !strings.Contains(readme, "| `lfcs` | hands-on | 120m | 3 | 0 | 2/5 | Linux Foundation Certified System Administrator |") {
 		t.Fatalf("README exam table wrong:\n%s", readme)
 	}
+	if strings.Contains(readme, "| `sre` |") {
+		t.Fatalf("README certification exam table must not include practice track sre:\n%s", readme)
+	}
 
 	scenBytes, err := os.ReadFile(filepath.Join(dir, "docs/scenarios.md"))
 	if err != nil {
@@ -192,6 +200,12 @@ func TestGenerateAndCheckAndDriftDetection(t *testing.T) {
 	}
 	if !strings.Contains(examDoc, "| LFCS | Linux Foundation | hands-on | 120m | 3 | 0 | 2/5 |") {
 		t.Fatalf("docs/exam-coverage.md exam table wrong:\n%s", examDoc)
+	}
+	if strings.Contains(examDoc, "| SRE | Kubestronaut") {
+		t.Fatalf("docs/exam-coverage.md must never label sre as Kubestronaut:\n%s", examDoc)
+	}
+	if !strings.Contains(examDoc, "| `sre` | hands-on | 90m | 1 | 1/8 | Site Reliability Engineering |") {
+		t.Fatalf("docs/exam-coverage.md practice track table wrong:\n%s", examDoc)
 	}
 
 	// Verify docs/architecture.md was left completely untouched.
