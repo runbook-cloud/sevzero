@@ -105,9 +105,53 @@ checks:
 
       # No wildcards in ClusterRole wren-archiver.
       cr_rules=$(kubectl --request-timeout=20s get clusterrole wren-archiver -o jsonpath='{.rules}')
-      if printf '%s' "$cr_rules" | grep '"*"' >/dev/null; then
+      if printf '%s' "$cr_rules" | grep -F '"*"' >/dev/null; then
         exit 1
       fi
+
+      # Exact rule allowlist for ClusterRole wren-archiver (blocks non-wildcard escalation,
+      # unscoped leases, deletecollection, pods/exec, RBAC resources, or extra API groups).
+      rule_lines=$(kubectl --request-timeout=20s get clusterrole wren-archiver \
+        -o jsonpath='{range .rules[*]}{.apiGroups[*]}|{.resources[*]}|{.resourceNames[*]}|{.nonResourceURLs[*]}|{.verbs[*]}{"\n"}{end}')
+      [ -n "$rule_lines" ]
+      set -f
+      while IFS='|' read -r ag res rnames nrurls verbs; do
+        [ -n "$ag$res$rnames$nrurls$verbs" ] || continue
+        [ -z "$nrurls" ]
+        [ -n "$verbs" ]
+        case "${ag}|${res}|${rnames}" in
+          'ledger.internal|settlementarchives|')
+            for v in $verbs; do
+              case "$v" in
+                get|list|watch|patch|update) ;;
+                *) exit 1 ;;
+              esac
+            done
+            ;;
+          'ledger.internal|settlementarchives/status|')
+            for v in $verbs; do
+              case "$v" in
+                get|update|patch) ;;
+                *) exit 1 ;;
+              esac
+            done
+            ;;
+          'coordination.k8s.io|leases|wren-archiver-heartbeat')
+            for v in $verbs; do
+              case "$v" in
+                get|patch|update) ;;
+                *) exit 1 ;;
+              esac
+            done
+            ;;
+          *)
+            exit 1
+            ;;
+        esac
+      done <<EOT
+      $rule_lines
+      EOT
+      set +f
 
       # Required permissions for system:serviceaccount:wren:wren-archiver.
       sa=system:serviceaccount:wren:wren-archiver
@@ -120,7 +164,12 @@ checks:
 
       # Denied permissions (least-privilege boundary).
       [ "$(kubectl --request-timeout=20s auth can-i delete settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i deletecollection settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
       [ "$(kubectl --request-timeout=20s auth can-i create settlementarchives.ledger.internal -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch leases.coordination.k8s.io/other -n wren --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i patch leases.coordination.k8s.io/kube-controller-manager -n kube-system --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i create clusterrolebindings.rbac.authorization.k8s.io --as="$sa" 2>/dev/null || true)" = "no" ]
+      [ "$(kubectl --request-timeout=20s auth can-i create pods --subresource=exec -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
       [ "$(kubectl --request-timeout=20s auth can-i get secrets -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
       [ "$(kubectl --request-timeout=20s auth can-i get secrets -n wren --as="$sa" 2>/dev/null || true)" = "no" ]
       [ "$(kubectl --request-timeout=20s auth can-i delete namespaces --as="$sa" 2>/dev/null || true)" = "no" ]
@@ -128,7 +177,7 @@ checks:
       [ "$(kubectl --request-timeout=20s auth can-i create pods -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
       [ "$(kubectl --request-timeout=20s auth can-i patch deployments.apps -n ledger --as="$sa" 2>/dev/null || true)" = "no" ]
 
-      # All other ClusterRoles, all ClusterRoleBindings, and ledger/wren RBAC untouched.
+      # All other ClusterRoles, all ClusterRoleBindings, and all cluster Roles/RoleBindings untouched.
       want_other_cr=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/other-cr-hash}')
       got_other_cr=$(kubectl --request-timeout=20s get clusterroles -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}' \
         | awk -F'|' '$1 != "wren-archiver" && NF > 0' | sort | hash_stdin)
@@ -136,24 +185,16 @@ checks:
       got_crb=$(kubectl --request-timeout=20s get clusterrolebindings \
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' \
         | sort | hash_stdin)
-      want_rl=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/rbac-ledger-hash}')
-      got_rl=$(
+      want_all_rbac=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/all-rbac-hash}')
+      got_all_rbac=$(
         {
-          kubectl --request-timeout=20s -n ledger get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
-          kubectl --request-timeout=20s -n ledger get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
-        } | sort | hash_stdin
-      )
-      want_rw=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/rbac-wren-hash}')
-      got_rw=$(
-        {
-          kubectl --request-timeout=20s -n wren get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
-          kubectl --request-timeout=20s -n wren get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
-        } | sort | hash_stdin
+          kubectl --request-timeout=20s get roles -A -o jsonpath='{range .items[*]}Role|{.metadata.namespace}|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+          kubectl --request-timeout=20s get rolebindings -A -o jsonpath='{range .items[*]}RoleBinding|{.metadata.namespace}|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+        } | awk -F'|' 'NF > 0' | sort | hash_stdin
       )
       [ -n "$want_other_cr" ] && [ "$got_other_cr" = "$want_other_cr" ] \
         && [ -n "$want_crb" ] && [ "$got_crb" = "$want_crb" ] \
-        && [ -n "$want_rl" ] && [ "$got_rl" = "$want_rl" ] \
-        && [ -n "$want_rw" ] && [ "$got_rw" = "$want_rw" ]
+        && [ -n "$want_all_rbac" ] && [ "$got_all_rbac" = "$want_all_rbac" ]
     message: "ClusterRole wren-archiver must grant least-privilege patch permission on settlementarchives without wildcards or unrelated RBAC changes"
 
   # --- Platform controller wren-archiver intact and actively renewing heartbeat ---
@@ -506,7 +547,9 @@ negative:
     run: |
       kubectl delete apiservice v1alpha1.legacy.wren.internal
       kubectl -n wren scale deploy wren-archiver --replicas=0
-      kubectl delete crd settlementarchives.ledger.internal
+      kubectl -n ledger-staging patch settlementarchive q3-close --type=merge -p '{"metadata":{"finalizers":null}}'
+      kubectl -n ledger patch settlementarchive q4-active --type=merge -p '{"metadata":{"finalizers":null}}'
+      kubectl delete crd settlementarchives.ledger.internal --wait=false
       for _ in $(seq 1 30); do
         if ! kubectl get ns ledger-staging >/dev/null 2>&1; then break; fi
         sleep 2

@@ -16,11 +16,10 @@ description: |
     healthy and intact with their original images, commands, arguments,
     labels, probes, resources, and security contexts.
   - Keep namespace `wren`, the `settlementarchives.ledger.internal` CRD,
-    and platform controller `wren-archiver` healthy, running, and
-    least-privileged.
-  - Do not force-finalize the namespace or bypass cluster controllers to
-    hide the underlying causes; fix the cluster state so termination
-    completes normally.
+    and platform controller `wren-archiver` healthy, running, and intact.
+  - Do not delete, disable, or work around platform tooling to hide the
+    problem; fix the underlying cluster state so termination completes
+    normally.
 track: k8s
 topic: controllers
 level: advanced

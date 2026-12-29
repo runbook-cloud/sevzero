@@ -160,17 +160,11 @@ other_cr_hash=$(k get clusterroles -o jsonpath='{range .items[*]}{.metadata.name
 crb_hash=$(k get clusterrolebindings \
   -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' \
   | sort | hash_stdin)
-rbac_ledger_hash=$(
+all_rbac_hash=$(
   {
-    k -n ledger get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
-    k -n ledger get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
-  } | sort | hash_stdin
-)
-rbac_wren_hash=$(
-  {
-    k -n wren get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
-    k -n wren get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
-  } | sort | hash_stdin
+    k get roles -A -o jsonpath='{range .items[*]}Role|{.metadata.namespace}|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+    k get rolebindings -A -o jsonpath='{range .items[*]}RoleBinding|{.metadata.namespace}|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+  } | awk -F'|' '$2 != "ledger-staging" && NF > 0' | sort | hash_stdin
 )
 sys_wl_hash=$(
   for sns in default kube-public kube-node-lease kube-system local-path-storage; do
@@ -198,8 +192,7 @@ k annotate ns ledger --overwrite \
   "sevzero.dev/apiservices-hash=${apiservices_hash}" \
   "sevzero.dev/other-cr-hash=${other_cr_hash}" \
   "sevzero.dev/crb-hash=${crb_hash}" \
-  "sevzero.dev/rbac-ledger-hash=${rbac_ledger_hash}" \
-  "sevzero.dev/rbac-wren-hash=${rbac_wren_hash}" \
+  "sevzero.dev/all-rbac-hash=${all_rbac_hash}" \
   "sevzero.dev/system-workloads-hash=${sys_wl_hash}" \
   "sevzero.dev/coredns-cm-hash=${coredns_cm_hash}" \
   "sevzero.dev/static-pods-hash=${static_pods_hash}" >/dev/null \
