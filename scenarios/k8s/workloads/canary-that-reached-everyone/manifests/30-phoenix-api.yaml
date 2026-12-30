@@ -56,6 +56,8 @@ spec:
       stableService: phoenix-api-stable
       steps:
         - setWeight: 25
+        - pause:
+            duration: 5s
         - analysis:
             templates:
               - templateName: phoenix-canary-check

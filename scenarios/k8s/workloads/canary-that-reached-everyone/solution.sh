@@ -17,7 +17,7 @@ kubectl --request-timeout=30s -n ledger patch analysistemplate phoenix-canary-ch
 
 kubectl --request-timeout=30s -n ledger patch rollout phoenix-api --type=json -p \
   '[
-    {"op":"replace","path":"/spec/strategy/canary/steps/1/analysis/args/0/value","value":"phoenix-api-canary"},
+    {"op":"replace","path":"/spec/strategy/canary/steps/2/analysis/args/0/value","value":"phoenix-api-canary"},
     {"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}
   ]' >/dev/null
 
@@ -42,4 +42,5 @@ for _ in $(seq 1 60); do
 done
 
 echo "solution: Rollout phoenix-api did not return to Healthy 1.4.2 within timeout (state=${state:-none})" >&2
+kubectl --request-timeout=10s -n ledger get analysisruns -o wide >&2 || true
 exit 1
