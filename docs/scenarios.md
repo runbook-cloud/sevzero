@@ -154,6 +154,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/workloads/blue-to-green` | task | intermediate | 12m | kind | Blue to green | |
 | `k8s/workloads/build-and-push-image` | task | intermediate | 20m | kind | Build and deploy the banner image | |
 | `k8s/workloads/canary-by-replicas` | task | intermediate | 12m | kind | A canary on one pod in five | |
+| `k8s/workloads/canary-that-reached-everyone` | fix | advanced | 25m | kind | Bad release promoted to all production traffic | |
 | `k8s/workloads/cascading-oom-pdb-stall` | fix | intermediate | 20m | kind | OOMKilling API pods behind a zero-disruption PDB | |
 | `k8s/workloads/debug-a-pod` | ctf | intermediate | 15m | kind | No shell inside the pod | |
 | `k8s/workloads/diagnose-crash-logs` | fix | beginner | 15m | kind | Diagnose a startup crash from container logs | |

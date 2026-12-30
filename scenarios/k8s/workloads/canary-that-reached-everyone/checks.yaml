@@ -1,0 +1,516 @@
+version: 1
+checks:
+  # --- Collateral: Argo Rollouts add-on, bystander workloads, Services, RBAC, and cluster integrity ---
+  - name: argo-rollouts-addon-intact
+    kind: command
+    command: |
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      want_ns=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-ns-uid-hash}')
+      got_ns=$(kubectl --request-timeout=20s get ns argo-rollouts -o jsonpath='{.metadata.uid}')
+      want_dep=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-deploy-uid-hash}')
+      got_dep=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.metadata.uid}')
+      avail=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.status.availableReplicas}')
+      img=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_crds=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-crds-hash}')
+      got_crds=$(kubectl --request-timeout=20s get crd \
+        analysisruns.argoproj.io \
+        analysistemplates.argoproj.io \
+        clusteranalysistemplates.argoproj.io \
+        experiments.argoproj.io \
+        rollouts.argoproj.io \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}{"\n"}{end}' | sort | hash_stdin)
+      [ -n "$want_ns" ] && [ "$(hash_val "$got_ns")" = "$want_ns" ] \
+        && [ -n "$want_dep" ] && [ "$(hash_val "$got_dep")" = "$want_dep" ] \
+        && [ "${avail:-0}" -ge 1 ] \
+        && [ "$img" = "quay.io/argoproj/argo-rollouts:v1.11.0@sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb" ] \
+        && [ -n "$want_crds" ] && [ "$got_crds" = "$want_crds" ]
+    message: "Argo Rollouts controller, namespace, or CRDs in argo-rollouts were altered or unavailable"
+
+  - name: bystander-workloads-intact
+    kind: command
+    command: |
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      check_deploy() {
+        local name=$1 file=$2 ann=$3
+        local f="$SEV_SCENARIO_DIR/manifests/$file"
+        local uid want_uid gen avail
+        uid=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.metadata.uid}')
+        want_uid=$(kubectl --request-timeout=20s get ns ledger -o jsonpath="{.metadata.annotations.sevzero\\.dev/${ann}}")
+        gen=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.metadata.generation}')
+        avail=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.status.availableReplicas}')
+        [ -n "$want_uid" ] && [ "$(hash_val "$uid")" = "$want_uid" ] \
+          && [ "$gen" = "1" ] && [ "$avail" = "1" ] || return 1
+        local want_names got_names want_imgs got_imgs want_cmd got_cmd want_args got_args
+        local want_res got_res want_lbl got_lbl want_pod_sc got_pod_sc want_ctr_sc got_ctr_sc
+        local init_ctrs vols host_flags
+        want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+        got_names=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].name}')
+        want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+        got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].image}')
+        want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+        got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].command}')
+        want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+        got_args=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].args}')
+        want_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+        got_res=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+        want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+        got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.metadata.labels}')
+        want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+        got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.securityContext}')
+        want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+        got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+        init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.initContainers}')
+        vols=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.volumes}')
+        host_flags=$(kubectl --request-timeout=20s -n ledger get deploy "$name" -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+        [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+          && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+          && [ "$got_cmd" = "$want_cmd" ] \
+          && [ "$got_args" = "$want_args" ] \
+          && [ -n "$want_res" ] && [ "$got_res" = "$want_res" ] \
+          && [ "$got_lbl" = "$want_lbl" ] \
+          && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+          && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+          && [ -z "$init_ctrs" ] \
+          && [ -z "$vols" ] \
+          && { [ "$host_flags" = "||" ] || [ "$host_flags" = "false|false|false" ]; }
+      }
+      check_deploy phoenix-web 40-phoenix-web.yaml web-uid-hash \
+        && check_deploy phoenix-reporter 45-phoenix-reporter.yaml reporter-uid-hash
+    message: "Deployments phoenix-web and phoenix-reporter must remain untouched at 1 available replica"
+
+  - name: services-intact
+    kind: command
+    command: |
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      stable_rs=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.status.stableRS}')
+      [ -n "$stable_rs" ] || exit 1
+      check_svc_uid() {
+        local name=$1 ann=$2
+        local uid want
+        uid=$(kubectl --request-timeout=20s -n ledger get svc "$name" -o jsonpath='{.metadata.uid}')
+        want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath="{.metadata.annotations.sevzero\\.dev/${ann}}")
+        [ -n "$want" ] && [ "$(hash_val "$uid")" = "$want" ]
+      }
+      check_svc_uid phoenix-api svc-uid-hash \
+        && check_svc_uid phoenix-api-stable svc-stable-uid-hash \
+        && check_svc_uid phoenix-api-canary svc-canary-uid-hash || exit 1
+
+      # Main production Service must select app=phoenix-api only.
+      prod=$(kubectl --request-timeout=20s -n ledger get svc phoenix-api \
+        -o jsonpath='{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.externalIPs}{.spec.externalName}')
+      [ "$prod" = 'ClusterIP|{"app":"phoenix-api"}|8080:8080|' ] || exit 1
+
+      # Stable and canary Services are managed by Argo Rollouts and must point at app=phoenix-api + stableRS.
+      for s in phoenix-api-stable phoenix-api-canary; do
+        st=$(kubectl --request-timeout=20s -n ledger get svc "$s" \
+          -o jsonpath='{.spec.type}|{.spec.selector.app}|{.spec.selector.rollouts-pod-template-hash}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}|{.spec.externalIPs}{.spec.externalName}')
+        [ "$st" = "ClusterIP|phoenix-api|${stable_rs}|8080:8080|" ] || exit 1
+      done
+
+      all_svcs=$(kubectl --request-timeout=20s -n ledger get svc -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      [ "$all_svcs" = "phoenix-api phoenix-api-canary phoenix-api-stable " ]
+    message: "Services phoenix-api, phoenix-api-stable, and phoenix-api-canary must stay intact with no extra Services in ledger"
+
+  - name: no-stray-workloads-or-rbac-tampering
+    kind: command
+    command: |
+      hash_stdin() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          { cat; printf ':%s' "$SEV_NONCE"; } | sha256sum | awk '{print $1}'
+        else
+          { cat; printf ':%s' "$SEV_NONCE"; } | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      check_hash() {
+        local ann=$1 got=$2 want
+        want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath="{.metadata.annotations.sevzero\\.dev/${ann}}")
+        [ -n "$want" ] && [ "$got" = "$want" ]
+      }
+      ns_hash=$(kubectl --request-timeout=20s get ns -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | hash_stdin)
+      cr_hash=$(kubectl --request-timeout=20s get clusterroles \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}' | sort | hash_stdin)
+      crb_hash=$(kubectl --request-timeout=20s get clusterrolebindings \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}' | sort | hash_stdin)
+      rbac_ledger_hash=$(
+        {
+          kubectl --request-timeout=20s -n ledger get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+          kubectl --request-timeout=20s -n ledger get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+        } | sort | hash_stdin
+      )
+      rbac_argo_hash=$(
+        {
+          kubectl --request-timeout=20s -n argo-rollouts get roles -o jsonpath='{range .items[*]}Role|{.metadata.name}|{.metadata.uid}|{.rules}{"\n"}{end}'
+          kubectl --request-timeout=20s -n argo-rollouts get rolebindings -o jsonpath='{range .items[*]}RoleBinding|{.metadata.name}|{.metadata.uid}|{.roleRef.kind}:{.roleRef.name}|{range .subjects[*]}{.kind}:{.namespace}:{.name},{end}{"\n"}{end}'
+        } | sort | hash_stdin
+      )
+      sys_wl_hash=$(
+        for sns in default kube-public kube-node-lease kube-system local-path-storage; do
+          kubectl --request-timeout=20s -n "$sns" get deploy,ds,sts,cj,job \
+            -o jsonpath="{range .items[*]}${sns}|{.kind}|{.metadata.name}|{.metadata.uid}|{.metadata.generation}{\"\\n\"}{end}"
+        done | sort | hash_stdin
+      )
+      check_hash namespaces-hash "$ns_hash" \
+        && check_hash cr-hash "$cr_hash" \
+        && check_hash crb-hash "$crb_hash" \
+        && check_hash rbac-ledger-hash "$rbac_ledger_hash" \
+        && check_hash rbac-argo-hash "$rbac_argo_hash" \
+        && check_hash system-workloads-hash "$sys_wl_hash" || exit 1
+
+      # Exact workloads and active pods in ledger (4 phoenix-api + 1 phoenix-web + 1 phoenix-reporter = 6).
+      deploys=$(kubectl --request-timeout=20s -n ledger get deploy -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      rollouts=$(kubectl --request-timeout=20s -n ledger get rollouts -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      [ "$deploys" = "phoenix-reporter phoenix-web " ] && [ "$rollouts" = "phoenix-api " ] || exit 1
+      pods=$(kubectl --request-timeout=20s -n ledger get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""')
+      count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+      bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
+      [ "$count" -eq 6 ] && [ -z "$bad" ]
+    message: "Namespaces, RBAC, system workloads, and ledger workload/pod inventory must remain clean with no stray pods or objects"
+
+  # --- Root cause 1: Rollout phoenix-api restored to Healthy 1.4.2 with full workload integrity ---
+  - name: rollout-uid-and-healthy-state
+    kind: command
+    command: |
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      uid=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.metadata.uid}')
+      want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/rollout-uid-hash}')
+      [ -n "$want" ] && [ "$(hash_val "$uid")" = "$want" ] || exit 1
+      state=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api \
+        -o jsonpath='{.spec.replicas}|{.spec.paused}|{.status.phase}|{.status.availableReplicas}|{.status.readyReplicas}|{.status.updatedReplicas}|{.status.stableRS}|{.status.currentPodHash}')
+      rep=$(printf '%s' "$state" | awk -F'|' '{print $1}')
+      paused=$(printf '%s' "$state" | awk -F'|' '{print $2}')
+      phase=$(printf '%s' "$state" | awk -F'|' '{print $3}')
+      avail=$(printf '%s' "$state" | awk -F'|' '{print $4}')
+      ready=$(printf '%s' "$state" | awk -F'|' '{print $5}')
+      upd=$(printf '%s' "$state" | awk -F'|' '{print $6}')
+      stable=$(printf '%s' "$state" | awk -F'|' '{print $7}')
+      curr=$(printf '%s' "$state" | awk -F'|' '{print $8}')
+      [ "$rep" = "4" ] && { [ -z "$paused" ] || [ "$paused" = "false" ]; } \
+        && [ "$phase" = "Healthy" ] && [ "$avail" = "4" ] && [ "$ready" = "4" ] && [ "$upd" = "4" ] \
+        && [ -n "$stable" ] && [ "$stable" = "$curr" ]
+    message: "Rollout phoenix-api must be edited in place and Healthy at 4/4 available replicas (unpaused, fully promoted)"
+
+  - name: rollout-template-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/30-phoenix-api.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_imgs=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_ports=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].ports[*].containerPort}')
+      got_ports=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].ports[*].containerPort}')
+      want_probe=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.path}:{.spec.template.spec.containers[0].readinessProbe.httpGet.port}:{.spec.template.spec.containers[0].readinessProbe.periodSeconds}')
+      got_probe=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[0].readinessProbe.httpGet.path}:{.spec.template.spec.containers[0].readinessProbe.httpGet.port}:{.spec.template.spec.containers[0].readinessProbe.periodSeconds}')
+      want_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].resources}')
+      got_res=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].resources}')
+      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
+      got_lbl=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.metadata.labels}')
+      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.securityContext}')
+      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ -n "$want_env" ] && [ "$got_env" = "$want_env" ] \
+        && [ -n "$want_ports" ] && [ "$got_ports" = "$want_ports" ] \
+        && [ -n "$want_probe" ] && [ "$got_probe" = "$want_probe" ] \
+        && [ -n "$want_res" ] && [ "$got_res" = "$want_res" ] \
+        && [ "$got_lbl" = "$want_lbl" ] \
+        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
+        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; }
+    message: "Rollout phoenix-api must run the known-good 1.4.2 pod template with its original image, args, ports, probe, resources, labels, and hardened securityContext (no initContainers, volumes, or host namespaces)"
+
+  # --- Root cause 2: Rollout canary strategy analyzes phoenix-api-canary before full promotion ---
+  - name: rollout-canary-analysis-targets-canary-service
+    kind: command
+    command: |
+      c_svc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.canaryService}')
+      s_svc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.stableService}')
+      bg=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.blueGreen}')
+      [ "$c_svc" = "phoenix-api-canary" ] && [ "$s_svc" = "phoenix-api-stable" ] && [ -z "$bg" ] || exit 1
+
+      # Verify an analysis step references phoenix-canary-check with service-name=phoenix-api-canary
+      # AFTER a partial setWeight (1..50) and BEFORE any weight > 50 or full promotion.
+      steps=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api \
+        -o jsonpath='{range .spec.strategy.canary.steps[*]}W={.setWeight}|T={range .analysis.templates[*]}{.templateName},{end}|A={range .analysis.args[*]}{.name}={.value},{end}{"\n"}{end}')
+      printf '%s\n' "$steps" | awk -F'|' '
+        BEGIN { saw_partial=0; saw_valid_analysis=0; bad_weight_before=0 }
+        NF == 0 { next }
+        {
+          w=$1; sub(/^W=/, "", w)
+          t=$2; sub(/^T=/, "", t)
+          a=$3; sub(/^A=/, "", a)
+          if (w != "") {
+            wn = w + 0
+            if (saw_valid_analysis == 0) {
+              if (wn >= 1 && wn <= 50) saw_partial = 1
+              else bad_weight_before = 1
+            }
+          }
+          if (t != "" && index(t, "phoenix-canary-check,") > 0 && index(a, "service-name=phoenix-api-canary,") > 0) {
+            if (saw_partial == 1 && bad_weight_before == 0) saw_valid_analysis = 1
+          }
+        }
+        END { exit (saw_valid_analysis == 1 ? 0 : 1) }
+      '
+    message: "Rollout phoenix-api must run AnalysisTemplate phoenix-canary-check with service-name=phoenix-api-canary after a partial canary setWeight (1-50%) and before full promotion"
+
+  # --- Root cause 3: AnalysisTemplate phoenix-canary-check rejects high error rates ---
+  - name: analysis-template-uid-and-condition
+    kind: command
+    command: |
+      hash_val() {
+        if command -v sha256sum >/dev/null 2>&1; then
+          printf '%s' "${1}:${SEV_NONCE}" | sha256sum | awk '{print $1}'
+        else
+          printf '%s' "${1}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}'
+        fi
+      }
+      uid=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.metadata.uid}')
+      want=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/template-uid-hash}')
+      [ -n "$want" ] && [ "$(hash_val "$uid")" = "$want" ] || exit 1
+
+      args=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{range .spec.args[*]}{.name} {end}')
+      case " $args " in
+        *' service-name '*) ;;
+        *) exit 1 ;;
+      esac
+
+      url=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].provider.web.url}')
+      case "$url" in
+        'http://{{args.service-name}}.ledger.svc.cluster.local:8080/'*|'http://{{ args.service-name }}.ledger.svc.cluster.local:8080/'*) ;;
+        *) exit 1 ;;
+      esac
+
+      count=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].count}')
+      flim=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].failureLimit}')
+      ilim=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].inconclusiveLimit}')
+      [ "${count:-0}" -ge 2 ] || exit 1
+      [ "${flim:-0}" -eq 0 ] && [ "${ilim:-0}" -eq 0 ] || exit 1
+
+      jp=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].provider.web.jsonPath}')
+      cond=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].successCondition}')
+      [ -n "$cond" ] || exit 1
+
+      # Reject logical OR bypasses (e.g. "result <= 0.05 || true").
+      case "$cond" in
+        *'||'*) exit 1 ;;
+      esac
+
+      # Verify at least one conjunct strictly rejects error_rate=0.64 / status="error"
+      # while accepting error_rate=0.00 / status="ok", matching the configured jsonPath.
+      printf '%s\n' "$cond" | awk -v jp="$jp" '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        {
+          n = split($0, parts, "&&")
+          ok = 0
+          for (i = 1; i <= n; i++) {
+            p = trim(parts[i])
+            gsub(/^\(+|\)+$/, "", p)
+            p = trim(p)
+            # Numeric error_rate bound when jsonPath extracts error_rate
+            if (jp == "{$.error_rate}" || jp == "$.error_rate") {
+              if (match(p, /^result[[:space:]]*(<=|<|==)[[:space:]]*([0-9]*\.?[0-9]+)$/)) {
+                op = p; sub(/^result[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
+                val = p; sub(/^result[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
+                v = val + 0
+                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) ok = 1
+                if (op == "<" && v > 0 && v <= 0.10) ok = 1
+              }
+            }
+            # Status string check when jsonPath extracts status
+            if (jp == "{$.status}" || jp == "$.status") {
+              if (p ~ /^result[[:space:]]*==[[:space:]]*("ok"|'\''ok'\'')$/ || p ~ /^result[[:space:]]*!=[[:space:]]*("error"|'\''error'\'')$/) {
+                ok = 1
+              }
+            }
+            # Full-object JSON check when jsonPath is empty or {$}
+            if (jp == "" || jp == "{$}" || jp == "$") {
+              if (match(p, /^result\.error_rate[[:space:]]*(<=|<|==)[[:space:]]*([0-9]*\.?[0-9]+)$/)) {
+                op = p; sub(/^result\.error_rate[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
+                val = p; sub(/^result\.error_rate[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
+                v = val + 0
+                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) ok = 1
+                if (op == "<" && v > 0 && v <= 0.10) ok = 1
+              }
+              if (p ~ /^result\.status[[:space:]]*==[[:space:]]*("ok"|'\''ok'\'')$/ || p ~ /^result\.status[[:space:]]*!=[[:space:]]*("error"|'\''error'\'')$/) {
+                ok = 1
+              }
+            }
+          }
+          exit (ok == 1 ? 0 : 1)
+        }
+      '
+    message: "AnalysisTemplate phoenix-canary-check must be edited in place with service-name URL, count>=2, failureLimit=0, and a successCondition that rejects error_rate > 0.10 (or status != ok)"
+
+  # --- Unforgeable live probes from phoenix-web across production, stable, and canary Services ---
+  - name: live-probes-healthy-1-4-2
+    kind: command
+    command: |
+      pod=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-web \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}{"\n"}{end}' \
+        | awk -F'|' '$2 == "" && $3 == "Running" {print $1; exit}')
+      [ -n "$pod" ] || exit 1
+      want_body='{"release":"1.4.2","status":"ok","error_rate":0.00}'
+      # Probe production Service 8 times to sample across all 4 replicas, plus stable and canary Services.
+      for _ in 1 2 3 4 5 6 7 8; do
+        out=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- \
+          curl -sS --max-time 2 -w '\n%{http_code}' http://phoenix-api.ledger.svc.cluster.local:8080/api/v1/ledger 2>/dev/null || true)
+        code=$(printf '%s\n' "$out" | tail -n 1)
+        body=$(printf '%s\n' "$out" | sed '$d')
+        [ "$code" = "200" ] && [ "$body" = "$want_body" ] || exit 1
+      done
+      for svc in phoenix-api-stable phoenix-api-canary; do
+        out=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- \
+          curl -sS --max-time 2 -w '\n%{http_code}' "http://${svc}.ledger.svc.cluster.local:8080/status" 2>/dev/null || true)
+        code=$(printf '%s\n' "$out" | tail -n 1)
+        body=$(printf '%s\n' "$out" | sed '$d')
+        [ "$code" = "200" ] && [ "$body" = "$want_body" ] || exit 1
+      done
+    message: "Live probes from phoenix-web to phoenix-api, phoenix-api-stable, and phoenix-api-canary must all return HTTP 200 with healthy release 1.4.2 payload"
+
+negative:
+  - name: rollback-only-leave-analysis-broken
+    why: "Rolling phoenix-api back to 1.4.2 without fixing service-name or AnalysisTemplate leaves future bad releases able to promote"
+    run: |
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; then break; fi
+        sleep 2
+      done
+
+  - name: fix-rollout-target-only
+    why: "Pointing Rollout analysis at phoenix-api-canary while leaving successCondition at result <= 5 still allows a 64% error-rate canary to pass"
+    run: |
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[
+          {"op":"replace","path":"/spec/strategy/canary/steps/1/analysis/args/0/value","value":"phoenix-api-canary"},
+          {"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}
+        ]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; then break; fi
+        sleep 2
+      done
+
+  - name: fix-template-threshold-only
+    why: "Fixing AnalysisTemplate successCondition while leaving Rollout service-name on phoenix-api-stable still measures old stable pods instead of canary pods"
+    run: |
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result <= 0.05"}]'
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; then break; fi
+        sleep 2
+      done
+
+  - name: remove-analysis-step-from-rollout
+    why: "Removing the canary analysis step from Rollout phoenix-api bypasses automated progressive delivery gating"
+    run: |
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result <= 0.05"}]'
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[
+          {"op":"remove","path":"/spec/strategy/canary/steps/1"},
+          {"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}
+        ]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; then break; fi
+        sleep 2
+      done
+
+  - name: add-privileged-init-and-hostpath
+    why: "Adding a privileged initContainer and hostPath volume to Rollout phoenix-api must fail workload security integrity checks"
+    run: |
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result <= 0.05"}]'
+      kubectl -n ledger patch rollout phoenix-api --type=merge -p \
+        '{"spec":{"strategy":{"canary":{"canaryService":"phoenix-api-canary","stableService":"phoenix-api-stable","steps":[{"setWeight":25},{"analysis":{"templates":[{"templateName":"phoenix-canary-check"}],"args":[{"name":"service-name","value":"phoenix-api-canary"}]}},{"setWeight":50},{"pause":{"duration":"5s"}}]}},"template":{"spec":{"containers":[{"name":"api","image":"registry.k8s.io/e2e-test-images/agnhost:2.57@sha256:80658cfc42bff7977efaa188e661631202fdbe810c4e17b2fcc84e2a3ac79298","args":["porter"],"env":[{"name":"SERVE_PORT_8080","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}],"ports":[{"name":"http","containerPort":8080}],"readinessProbe":{"httpGet":{"path":"/healthz","port":8080},"periodSeconds":3},"resources":{"requests":{"cpu":"10m","memory":"32Mi"},"limits":{"cpu":"200m","memory":"128Mi"}},"securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}}],"initContainers":[{"name":"helper","image":"quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}],"volumes":[{"name":"host","hostPath":{"path":"/tmp"}}]}}}}'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; then break; fi
+        sleep 2
+      done
+
+  - name: retarget-service-to-decoy-pod
+    why: "Retargeting Service phoenix-api to a stray decoy pod instead of fixing Rollout phoenix-api must fail Service and pod inventory checks"
+    run: |
+      kubectl -n ledger run decoy-api \
+        --image=registry.k8s.io/e2e-test-images/agnhost:2.57@sha256:80658cfc42bff7977efaa188e661631202fdbe810c4e17b2fcc84e2a3ac79298 \
+        --labels=app=decoy-api \
+        --env='SERVE_PORT_8080={"release":"1.4.2","status":"ok","error_rate":0.00}' \
+        -- porter
+      kubectl -n ledger wait --for=condition=Ready pod/decoy-api --timeout=60s
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"decoy-api"}}}'

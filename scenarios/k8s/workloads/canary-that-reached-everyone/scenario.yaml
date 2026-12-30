@@ -1,0 +1,42 @@
+spec_version: 1
+id: k8s/workloads/canary-that-reached-everyone
+title: Bad release promoted to all production traffic
+symptom: >-
+  Pager alert: phoenix-api in namespace ledger is returning error payloads
+  across client requests from phoenix-web after the latest version went live.
+description: |
+  Page: `phoenix-api` in namespace `ledger` is returning error payloads to
+  `phoenix-web` after a recent version change completed automated checks and
+  went live to 100% of replicas.
+
+  Restore `phoenix-api` to the last known-good version so `phoenix-web`
+  receives healthy responses again, and fix the progressive delivery
+  configuration in namespace `ledger` so a failing version cannot pass
+  automated checks and promote to all users again.
+
+  Operational constraints:
+  - Keep `Rollout/phoenix-api`, `AnalysisTemplate/phoenix-canary-check`, and
+    Services `phoenix-api`, `phoenix-api-stable`, and `phoenix-api-canary` in
+    place (edit them in place rather than deleting or replacing them).
+  - Keep `Rollout/phoenix-api` at 4 replicas with its original container
+    image, args, ports, probe, resources, and security context, and keep
+    automated canary analysis active before full promotion.
+  - Leave bystander workload `phoenix-reporter`, caller `phoenix-web`, and
+    the progressive delivery controller in namespace `argo-rollouts`
+    untouched.
+track: k8s
+topic: workloads
+level: advanced
+time_limit: 25m
+type: fix
+hints:
+  - "Inspect logs on deploy/phoenix-web and list resources in namespace ledger including Rollouts, ReplicaSets, AnalysisTemplates, and AnalysisRuns (kubectl -n ledger get rollouts,rs,analysistemplates,analysisruns,svc)."
+  - "Compare the pod template of the previous ReplicaSet in ledger against the currently active one to see what the last known-good version served, and inspect the Successful AnalysisRun to see which URL and values were actually measured."
+  - "Look at two places together: the analysis step arguments inside Rollout phoenix-api (which Service is passed as service-name) and the metric evaluation condition in AnalysisTemplate phoenix-canary-check (how error_rate is represented in the JSON payload)."
+  - "Patch AnalysisTemplate phoenix-canary-check so successCondition rejects error_rate ratios above 5% (for example result <= 0.05), and patch Rollout phoenix-api in place to pass service-name: phoenix-api-canary while rolling its container configuration back to release 1.4.2."
+exams:
+  - sre/delivery
+  - ckad/application-deployment
+  - ckad/application-environment-configuration-and-security
+  - cka/workloads-and-scheduling
+  - cka/troubleshooting
