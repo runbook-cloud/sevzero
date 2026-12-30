@@ -207,7 +207,7 @@ jobs:
       github.event.label.name == 'triage:go' &&
       contains(github.event.issue.labels.*.name, 'escape:reported') &&
       github.event.issue.user.type != 'Bot' &&
-      (github.actor == 'thiha-min-thant' || github.actor == 'Htoo-Ei-Ei-Khaing' || github.actor == 'myhyper-link')
+      (github.actor == 'thiha-min-thant' || github.actor == 'myhyper-link')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

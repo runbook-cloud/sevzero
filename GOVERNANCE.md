@@ -26,7 +26,6 @@ the roles and responsibilities of project participants.
 Current maintainers (providing repository access continuity and pull request review coverage; see `.github/CODEOWNERS`):
 
 - `@thiha-min-thant` (creator and lead maintainer)
-- `@Htoo-Ei-Ei-Khaing` (co-maintainer)
 - `@myhyper-link` (co-maintainer)
 
 Responsibilities:
