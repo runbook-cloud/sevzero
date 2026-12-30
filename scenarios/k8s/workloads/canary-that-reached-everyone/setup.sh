@@ -140,6 +140,8 @@ web_uid=$(k -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
 rep_uid=$(k -n ledger get deploy phoenix-reporter -o jsonpath='{.metadata.uid}')
 argo_ns_uid=$(k get ns argo-rollouts -o jsonpath='{.metadata.uid}')
 argo_dep_uid=$(k -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.metadata.uid}')
+argo_dep_spec_hash=$(k -n argo-rollouts get deploy argo-rollouts \
+  -o jsonpath='{.metadata.uid}|{.metadata.generation}|{.spec.replicas}|{.spec.template.spec}' | hash_stdin)
 
 crd_hash=$(k get crd \
   analysisruns.argoproj.io \
@@ -181,6 +183,7 @@ k annotate ns ledger --overwrite \
   "sevzero.dev/reporter-uid-hash=$(hash_val "$rep_uid")" \
   "sevzero.dev/argo-ns-uid-hash=$(hash_val "$argo_ns_uid")" \
   "sevzero.dev/argo-deploy-uid-hash=$(hash_val "$argo_dep_uid")" \
+  "sevzero.dev/argo-deploy-spec-hash=${argo_dep_spec_hash}" \
   "sevzero.dev/argo-crds-hash=${crd_hash}" \
   "sevzero.dev/namespaces-hash=${ns_hash}" \
   "sevzero.dev/cr-hash=${cr_hash}" \

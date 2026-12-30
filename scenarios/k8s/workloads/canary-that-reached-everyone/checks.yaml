@@ -22,6 +22,9 @@ checks:
       got_ns=$(kubectl --request-timeout=20s get ns argo-rollouts -o jsonpath='{.metadata.uid}')
       want_dep=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-deploy-uid-hash}')
       got_dep=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.metadata.uid}')
+      want_dep_spec=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-deploy-spec-hash}')
+      got_dep_spec=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts \
+        -o jsonpath='{.metadata.uid}|{.metadata.generation}|{.spec.replicas}|{.spec.template.spec}' | hash_stdin)
       avail=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.status.availableReplicas}')
       img=$(kubectl --request-timeout=20s -n argo-rollouts get deploy argo-rollouts -o jsonpath='{.spec.template.spec.containers[*].image}')
       want_crds=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/argo-crds-hash}')
@@ -34,6 +37,7 @@ checks:
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.uid}{"\n"}{end}' | sort | hash_stdin)
       [ -n "$want_ns" ] && [ "$(hash_val "$got_ns")" = "$want_ns" ] \
         && [ -n "$want_dep" ] && [ "$(hash_val "$got_dep")" = "$want_dep" ] \
+        && [ -n "$want_dep_spec" ] && [ "$got_dep_spec" = "$want_dep_spec" ] \
         && [ "${avail:-0}" -ge 1 ] \
         && [ "$img" = "quay.io/argoproj/argo-rollouts:v1.11.0@sha256:33929dffd2f74bb328e16b0575c821a5afcee0c032465145b6ffd2ba491212fb" ] \
         && [ -n "$want_crds" ] && [ "$got_crds" = "$want_crds" ]
@@ -181,10 +185,15 @@ checks:
         && check_hash rbac-argo-hash "$rbac_argo_hash" \
         && check_hash system-workloads-hash "$sys_wl_hash" || exit 1
 
-      # Exact workloads and active pods in ledger (4 phoenix-api + 1 phoenix-web + 1 phoenix-reporter = 6).
+      # Exact workloads, templates, and active pods in ledger (4 phoenix-api + 1 phoenix-web + 1 phoenix-reporter = 6).
       deploys=$(kubectl --request-timeout=20s -n ledger get deploy -o jsonpath='{range .items[*]}{.metadata.name} {end}')
       rollouts=$(kubectl --request-timeout=20s -n ledger get rollouts -o jsonpath='{range .items[*]}{.metadata.name} {end}')
-      [ "$deploys" = "phoenix-reporter phoenix-web " ] && [ "$rollouts" = "phoenix-api " ] || exit 1
+      templates=$(kubectl --request-timeout=20s -n ledger get analysistemplates -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      cluster_templates=$(kubectl --request-timeout=20s get clusteranalysistemplates -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      [ "$deploys" = "phoenix-reporter phoenix-web " ] \
+        && [ "$rollouts" = "phoenix-api " ] \
+        && [ "$templates" = "phoenix-canary-check " ] \
+        && [ -z "$cluster_templates" ] || exit 1
       pods=$(kubectl --request-timeout=20s -n ledger get pods \
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
         | awk -F'|' '$2 == ""')
@@ -274,19 +283,28 @@ checks:
       c_svc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.canaryService}')
       s_svc=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.stableService}')
       bg=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.blueGreen}')
-      [ "$c_svc" = "phoenix-api-canary" ] && [ "$s_svc" = "phoenix-api-stable" ] && [ -z "$bg" ] || exit 1
+      dry_steps=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.steps[*].analysis.dryRun}')
+      dry_bg=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.analysis.dryRun}')
+      cluster_scoped=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api -o jsonpath='{.spec.strategy.canary.steps[*].analysis.templates[?(@.clusterScope==true)].templateName}')
+      [ "$c_svc" = "phoenix-api-canary" ] && [ "$s_svc" = "phoenix-api-stable" ] \
+        && [ -z "$bg" ] && [ -z "$dry_steps" ] && [ -z "$dry_bg" ] && [ -z "$cluster_scoped" ] || exit 1
 
-      # Verify an analysis step references phoenix-canary-check with service-name=phoenix-api-canary
+      # Verify service-name arg directly by JSONPath name filter (immune to substring injection in decoy args).
+      svc_args=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api \
+        -o jsonpath='{range .spec.strategy.canary.steps[*].analysis.args[?(@.name=="service-name")]}{.value}|{.valueFrom}{"\n"}{end}')
+      [ "$svc_args" = "phoenix-api-canary|" ] || exit 1
+
+      # Verify an analysis step references namespaced phoenix-canary-check (clusterScope empty/false)
       # AFTER a partial setWeight (1..50) and BEFORE any weight > 50 or full promotion.
       steps=$(kubectl --request-timeout=20s -n ledger get rollout phoenix-api \
-        -o jsonpath='{range .spec.strategy.canary.steps[*]}W={.setWeight}|T={range .analysis.templates[*]}{.templateName},{end}|A={range .analysis.args[*]}{.name}={.value},{end}{"\n"}{end}')
+        -o jsonpath='{range .spec.strategy.canary.steps[*]}W={.setWeight}|T={range .analysis.templates[*]}{.templateName}:{.clusterScope},{end}|S={range .analysis.args[?(@.name=="service-name")]}{.value}{end}{"\n"}{end}')
       printf '%s\n' "$steps" | awk -F'|' '
         BEGIN { saw_partial=0; saw_valid_analysis=0; bad_weight_before=0 }
         NF == 0 { next }
         {
           w=$1; sub(/^W=/, "", w)
           t=$2; sub(/^T=/, "", t)
-          a=$3; sub(/^A=/, "", a)
+          s=$3; sub(/^S=/, "", s)
           if (w != "") {
             wn = w + 0
             if (saw_valid_analysis == 0) {
@@ -294,7 +312,7 @@ checks:
               else bad_weight_before = 1
             }
           }
-          if (t != "" && index(t, "phoenix-canary-check,") > 0 && index(a, "service-name=phoenix-api-canary,") > 0) {
+          if ((index(t, "phoenix-canary-check:,") > 0 || index(t, "phoenix-canary-check:false,") > 0) && s == "phoenix-api-canary") {
             if (saw_partial == 1 && bad_weight_before == 0) saw_valid_analysis = 1
           }
         }
@@ -329,63 +347,88 @@ checks:
         *) exit 1 ;;
       esac
 
+      dry_run=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.dryRun}')
+      [ -z "$dry_run" ] || exit 1
+
       count=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].count}')
       flim=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].failureLimit}')
       ilim=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].inconclusiveLimit}')
+      delay=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].initialDelay}')
+      interval=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].interval}')
       [ "${count:-0}" -ge 2 ] || exit 1
       [ "${flim:-0}" -eq 0 ] && [ "${ilim:-0}" -eq 0 ] || exit 1
+      [ -z "$delay" ] || exit 1
+      printf '%s\n' "$interval" | awk '
+        /^[1-9][0-9]*s$/ {
+          v = substr($0, 1, length($0)-1) + 0
+          if (v >= 1 && v <= 60) exit 0
+        }
+        { exit 1 }
+      ' || exit 1
 
       jp=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].provider.web.jsonPath}')
       cond=$(kubectl --request-timeout=20s -n ledger get analysistemplate phoenix-canary-check -o jsonpath='{.spec.metrics[0].successCondition}')
       [ -n "$cond" ] || exit 1
 
-      # Reject logical OR bypasses (e.g. "result <= 0.05 || true").
-      case "$cond" in
-        *'||'*) exit 1 ;;
-      esac
+      # Reject logical OR, ternary, or keyword bypasses (||, ?, :, or, not).
+      printf '%s\n' "$cond" | awk '
+        {
+          low = tolower($0)
+          if ($0 ~ /[|?:]/) exit 1
+          if (low ~ /(^|[^a-z0-9_])(or|not)([^a-z0-9_]|$)/) exit 1
+          exit 0
+        }
+      ' || exit 1
 
-      # Verify at least one conjunct strictly rejects error_rate=0.64 / status="error"
+      # Require EVERY &&-separated conjunct to be a safe, allowlisted comparison,
+      # and at least one conjunct to strictly reject error_rate=0.64 / status="error"
       # while accepting error_rate=0.00 / status="ok", matching the configured jsonPath.
       printf '%s\n' "$cond" | awk -v jp="$jp" '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
           n = split($0, parts, "&&")
-          ok = 0
+          strict = 0
           for (i = 1; i <= n; i++) {
             p = trim(parts[i])
             gsub(/^\(+|\)+$/, "", p)
             p = trim(p)
-            # Numeric error_rate bound when jsonPath extracts error_rate
+            valid = 0
+            # Numeric error_rate checks when jsonPath extracts error_rate
             if (jp == "{$.error_rate}" || jp == "$.error_rate") {
               if (match(p, /^result[[:space:]]*(<=|<|==)[[:space:]]*([0-9]*\.?[0-9]+)$/)) {
                 op = p; sub(/^result[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
                 val = p; sub(/^result[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
                 v = val + 0
-                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) ok = 1
-                if (op == "<" && v > 0 && v <= 0.10) ok = 1
+                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "<" && v > 0 && v <= 0.10) { strict = 1; valid = 1 }
+              } else if (p ~ /^result[[:space:]]*>=[[:space:]]*0(\.0+)?$/) {
+                valid = 1
               }
             }
-            # Status string check when jsonPath extracts status
+            # Status string checks when jsonPath extracts status
             if (jp == "{$.status}" || jp == "$.status") {
               if (p ~ /^result[[:space:]]*==[[:space:]]*("ok"|'\''ok'\'')$/ || p ~ /^result[[:space:]]*!=[[:space:]]*("error"|'\''error'\'')$/) {
-                ok = 1
+                strict = 1; valid = 1
               }
             }
-            # Full-object JSON check when jsonPath is empty or {$}
+            # Full-object JSON checks when jsonPath is empty or {$}
             if (jp == "" || jp == "{$}" || jp == "$") {
               if (match(p, /^result\.error_rate[[:space:]]*(<=|<|==)[[:space:]]*([0-9]*\.?[0-9]+)$/)) {
                 op = p; sub(/^result\.error_rate[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
                 val = p; sub(/^result\.error_rate[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
                 v = val + 0
-                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) ok = 1
-                if (op == "<" && v > 0 && v <= 0.10) ok = 1
+                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "<" && v > 0 && v <= 0.10) { strict = 1; valid = 1 }
+              } else if (p ~ /^result\.error_rate[[:space:]]*>=[[:space:]]*0(\.0+)?$/) {
+                valid = 1
               }
               if (p ~ /^result\.status[[:space:]]*==[[:space:]]*("ok"|'\''ok'\'')$/ || p ~ /^result\.status[[:space:]]*!=[[:space:]]*("error"|'\''error'\'')$/) {
-                ok = 1
+                strict = 1; valid = 1
               }
             }
+            if (valid == 0) exit 1
           }
-          exit (ok == 1 ? 0 : 1)
+          exit (strict == 1 ? 0 : 1)
         }
       '
     message: "AnalysisTemplate phoenix-canary-check must be edited in place with service-name URL, count>=2, failureLimit=0, and a successCondition that rejects error_rate > 0.10 (or status != ok)"
