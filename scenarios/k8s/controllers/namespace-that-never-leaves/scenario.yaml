@@ -1,0 +1,37 @@
+spec_version: 1
+id: k8s/controllers/namespace-that-never-leaves
+title: The namespace that will not finish deleting
+symptom: "Decommissioned staging tenant ledger-staging has been stuck in Terminating for hours, blocking automated environment reprovisioning."
+description: |
+  Page: decommissioned staging namespace `ledger-staging` has been stuck in
+  `Terminating` for hours, blocking the platform pipeline from provisioning
+  a fresh `ledger-staging` environment.
+
+  Resolve the underlying blockers so Kubernetes finishes terminating
+  `ledger-staging` cleanly on its own.
+
+  Operational constraints:
+  - Keep production namespace `ledger` and its workloads (`phoenix-api`,
+    `Service/phoenix-api`, `phoenix-web`, and `SettlementArchive/q4-active`)
+    healthy and intact with their original images, commands, arguments,
+    labels, probes, resources, and security contexts.
+  - Keep namespace `wren`, the `settlementarchives.ledger.internal` CRD,
+    and platform controller `wren-archiver` healthy, running, and intact.
+  - Do not delete, disable, or work around platform tooling to hide the
+    problem; fix the underlying cluster state so termination completes
+    normally.
+track: k8s
+topic: controllers
+level: advanced
+time_limit: 25m
+type: fix
+hints:
+  - "Inspect kubectl get ns ledger-staging -o yaml and examine every condition under status.conditions. Look for both discovery failures and remaining content or finalizers."
+  - "Check kubectl get apiservices for any group reporting Available=False, and verify whether its backing Service exists in namespace wren."
+  - "Inspect the remaining object in ledger-staging (kubectl -n ledger-staging get settlementarchives -o yaml) and check the logs of platform controller deploy/wren-archiver in namespace wren."
+  - "Remove the decommissioned unavailable APIService (v1alpha1.legacy.wren.internal) and grant ClusterRole wren-archiver least-privilege patch permission on settlementarchives in ledger.internal so wren-archiver removes the finalizer and Kubernetes finishes deleting ledger-staging."
+exams:
+  - sre/controllers
+  - cka/troubleshooting
+  - cka/cluster-architecture-installation-and-configuration
+  - ckad/application-environment-configuration-and-security

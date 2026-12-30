@@ -1,0 +1,126 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wren-archiver
+  namespace: wren
+  labels:
+    app: wren-archiver
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wren-archiver
+  template:
+    metadata:
+      labels:
+        app: wren-archiver
+    spec:
+      serviceAccountName: wren-archiver
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: archiver
+          image: quay.io/curl/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'exit 0' TERM INT
+              api=https://kubernetes.default.svc
+              sa=/var/run/secrets/kubernetes.io/serviceaccount
+              fin='archives.ledger.internal/cleanup'
+              say() { echo "$(date -u +%FT%TZ) wren-archiver: $*"; }
+              call() {
+                if [ "$#" -gt 2 ]; then
+                  curl -s --max-time 5 -A wren-archiver/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -H "Content-Type: $3" -d "$4" -w '\n%{http_code}' "$api$2" || true
+                else
+                  curl -s --max-time 5 -A wren-archiver/1.0 --cacert "$sa/ca.crt" \
+                    -H "Authorization: Bearer $(cat "$sa/token")" \
+                    -X "$1" -w '\n%{http_code}' "$api$2" || true
+                fi
+              }
+              code_of() { printf '%s\n' "$1" | tail -n 1; }
+              why() { printf '%s' "$1" | tr -d '\n' | sed -n 's/.*"message":"\(.*\)","reason".*/\1/p' | sed 's/\\"/"/g'; }
+              while true; do
+                list_out=$(call GET "/apis/ledger.internal/v1/settlementarchives")
+                if [ "$(code_of "$list_out")" != "200" ]; then
+                  say "cannot list SettlementArchives (HTTP $(code_of "$list_out")): $(why "$list_out")"
+                  sleep 3
+                  continue
+                fi
+                pairs=$(printf '%s' "$list_out" | tr -d '\n' \
+                  | grep -Eo '"name":"[a-z0-9.-]*",("generateName":"[^"]*",)?"namespace":"[a-z0-9.-]*"' \
+                  | sed 's/.*"name":"\([^"]*\)".*"namespace":"\([^"]*\)".*/\2|\1/' | sort -u || true)
+                pass_ok=1
+                for pair in $pairs; do
+                  ns=${pair%%|*}
+                  name=${pair#*|}
+                  [ -n "$ns" ] && [ -n "$name" ] || continue
+                  obj_out=$(call GET "/apis/ledger.internal/v1/namespaces/$ns/settlementarchives/$name")
+                  if [ "$(code_of "$obj_out")" != "200" ]; then
+                    if [ "$(code_of "$obj_out")" != "404" ]; then
+                      say "$ns/$name: cannot read SettlementArchive (HTTP $(code_of "$obj_out")): $(why "$obj_out")"
+                      pass_ok=0
+                    fi
+                    continue
+                  fi
+                  flat=$(printf '%s' "$obj_out" | tr -d '\n')
+                  gen=$(printf '%s' "$flat" | sed -n 's/.*"generation":\([0-9][0-9]*\).*/\1/p')
+                  gen=${gen:-1}
+                  if printf '%s' "$flat" | grep '"deletionTimestamp":' >/dev/null; then
+                    if printf '%s' "$flat" | grep "\"$fin\"" >/dev/null; then
+                      patch_out=$(call PATCH "/apis/ledger.internal/v1/namespaces/$ns/settlementarchives/$name?fieldManager=wren-archiver" \
+                        application/merge-patch+json '{"metadata":{"finalizers":null}}')
+                      pcode=$(code_of "$patch_out")
+                      if [ "$pcode" = "200" ] || [ "$pcode" = "404" ]; then
+                        say "finalized $ns/$name: archive flushed and finalizer removed"
+                      else
+                        say "$ns/$name: cannot remove finalizer (HTTP $pcode): $(why "$patch_out")"
+                        st_out=$(call PATCH "/apis/ledger.internal/v1/namespaces/$ns/settlementarchives/$name/status?fieldManager=wren-archiver" \
+                          application/merge-patch+json "{\"status\":{\"phase\":\"FinalizationFailed\",\"observedGeneration\":$gen,\"message\":\"cannot remove finalizer (HTTP $pcode)\"}}")
+                        if [ "$(code_of "$st_out")" != "200" ]; then
+                          say "$ns/$name: cannot update status (HTTP $(code_of "$st_out")): $(why "$st_out")"
+                        fi
+                        pass_ok=0
+                      fi
+                    fi
+                  else
+                    st_out=$(call PATCH "/apis/ledger.internal/v1/namespaces/$ns/settlementarchives/$name/status?fieldManager=wren-archiver" \
+                      application/merge-patch+json "{\"status\":{\"phase\":\"Active\",\"observedGeneration\":$gen,\"message\":\"archive healthy\"}}")
+                    if [ "$(code_of "$st_out")" = "200" ]; then
+                      say "ok $ns/$name phase=Active"
+                    else
+                      say "$ns/$name: cannot update status (HTTP $(code_of "$st_out")): $(why "$st_out")"
+                      pass_ok=0
+                    fi
+                  fi
+                done
+                if [ "$pass_ok" -eq 1 ]; then
+                  now_micro="$(date -u +%FT%T).000000Z"
+                  hb_out=$(call PATCH "/apis/coordination.k8s.io/v1/namespaces/wren/leases/wren-archiver-heartbeat?fieldManager=wren-archiver" \
+                    application/merge-patch+json "{\"spec\":{\"holderIdentity\":\"wren-archiver\",\"renewTime\":\"$now_micro\"}}")
+                  if [ "$(code_of "$hb_out")" != "200" ]; then
+                    say "cannot renew lease wren-archiver-heartbeat (HTTP $(code_of "$hb_out")): $(why "$hb_out")"
+                  fi
+                fi
+                sleep 3
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
