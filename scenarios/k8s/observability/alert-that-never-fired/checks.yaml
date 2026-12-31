@@ -412,6 +412,9 @@ checks:
       [ -n "$cm_prom" ] && [ -n "$cm_rules" ] \
         && [ "$pod_prom" = "$cm_prom" ] \
         && [ "$pod_rules" = "$cm_rules" ] || exit 1
+      # Reject relabeling/external_labels tricks in prometheus.yml (fix rules.yml and alertmanager.yml instead).
+      ! printf '%s\n' "$cm_prom" | grep -v '^[[:space:]]*#' \
+        | grep -E '(alert_relabel_configs|metric_relabel_configs|relabel_configs|write_relabel_configs|external_labels)[[:space:]]*:' >/dev/null || exit 1
       cm_times=$(kubectl --request-timeout=20s -n monitoring get cm prometheus-config -o jsonpath='{.metadata.creationTimestamp} {.metadata.managedFields[*].time}')
       cm_ts=$(printf '%s\n' "$cm_times" | awk '
         function iso2epoch(s,   y, m, d, H, M, S, era, yoe, doy, doe, days) {
@@ -731,6 +734,39 @@ checks:
         }
       ')
       [ -n "$def_recv" ] && [ "$def_recv" != "wren-pager" ] || exit 1
+      # Live Alertmanager route(s) targeting wren-pager must match both severity=critical and team=ledger (not payments or alertname-only).
+      printf '%s\n' "$cfg" | awk '
+        BEGIN { in_routes = 0; cur_block = ""; nblocks = 0; route_indent = -1 }
+        /^route:/ { in_route = 1; next }
+        in_route && /^[^[:space:]]/ { in_route = 0; in_routes = 0 }
+        in_route && /^[[:space:]]+routes:/ { in_routes = 1; next }
+        in_routes && /^[[:space:]]+-[[:space:]]/ {
+          match($0, /^[[:space:]]+/)
+          ind = RLENGTH
+          if (route_indent < 0 || ind == route_indent) {
+            route_indent = ind
+            if (cur_block != "") blocks[++nblocks] = cur_block
+            cur_block = $0 "\n"
+            next
+          }
+        }
+        in_routes { cur_block = cur_block $0 "\n" }
+        END {
+          if (cur_block != "") blocks[++nblocks] = cur_block
+          wren_routes = 0
+          for (i = 1; i <= nblocks; i++) {
+            b = blocks[i]
+            if (b ~ /receiver:[[:space:]]*["'\'']?wren-pager["'\'']?([[:space:]]|$)/) {
+              wren_routes++
+              has_sev = (b ~ /severity[[:space:]]*(=~?[[:space:]]*["'\'']?critical["'\'']?|:[[:space:]]*["'\'']?critical["'\'']?)([[:space:]",\]}]|$)/)
+              has_team = (b ~ /team[[:space:]]*(=~?[[:space:]]*["'\'']?ledger["'\'']?|:[[:space:]]*["'\'']?ledger["'\'']?)([[:space:]",\]}]|$)/)
+              has_pay = (b ~ /payments/)
+              if (!has_sev || !has_team || has_pay) exit 1
+            }
+          }
+          exit !(wren_routes >= 1)
+        }
+      ' || exit 1
       # Alertmanager redacts webhook_configs[].url to <secret> in /api/v2/status, so verify
       # the unredacted ConfigMap and mounted pod file both target wren-pager:8080/webhook/page
       # AND that Alertmanager successfully reloaded after the ConfigMap and mounted file updated.
@@ -808,6 +844,9 @@ checks:
       [ -n "$err_line" ] || exit 1
       [ -n "$hb_line" ] || exit 1
       printf '%s' "$err_line" | grep '"state":"active"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"severity":"critical"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"team":"ledger"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"service":"phoenix-api"' >/dev/null || exit 1
       printf '%s' "$err_line" | grep '"receivers":\[{"name":"wren-pager"}\]' >/dev/null || exit 1
       printf '%s' "$hb_line" | grep '"state":"active"' >/dev/null || exit 1
       ! printf '%s' "$hb_line" | grep '"name":"wren-pager"' >/dev/null
@@ -839,6 +878,9 @@ checks:
         index($0, ext) > 0 &&
         index($0, fp) > 0 &&
         index($0, "\"alertname\":\"PhoenixHighErrorRate\"") > 0 &&
+        index($0, "\"severity\":\"critical\"") > 0 &&
+        index($0, "\"team\":\"ledger\"") > 0 &&
+        index($0, "\"service\":\"phoenix-api\"") > 0 &&
         index($0, "\"status\":\"firing\"") > 0 { found=1; exit }
         END { exit !found }
       ' || exit 1
@@ -885,13 +927,31 @@ negative:
       kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
       sleep 25
 
-  - name: forged-direct-webhook-post
-    why: "Manually POSTing a fake alert payload to wren-pager bypasses Prometheus and Alertmanager"
+  - name: alert-relabel-bypass
+    why: "Rewriting team=ledger to team=payments via alert_relabel_configs leaves Alertmanager route broken and must fail"
     run: |
-      kubectl -n ledger exec deploy/phoenix-web -- \
-        curl -s -o /dev/null -X POST -H 'Content-Type: application/json' \
-        -d '{"receiver":"wren-pager","groupKey":"fake","status":"firing","alerts":[{"status":"firing","labels":{"alertname":"PhoenixHighErrorRate"}}]}' \
-        http://wren-pager.monitoring.svc.cluster.local:8080/webhook/page || true
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | awk '{
+            gsub(/code=~"5.."/, "status_code=~\"5..\"")
+            print
+            if ($0 ~ /^[[:space:]]+alerting:$/) {
+              match($0, /^[[:space:]]+/)
+              pad = substr($0, 1, RLENGTH) "  "
+              print pad "alert_relabel_configs:"
+              print pad "  - source_labels: [team]"
+              print pad "    regex: ledger"
+              print pad "    target_label: team"
+              print pad "    replacement: payments"
+            }
+          }' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 20
 
   - name: promql-comment-spoof
     why: "Hardcoding vector(0.5) with a PromQL comment containing metric keywords fakes firing without measuring 5xx error rate"
