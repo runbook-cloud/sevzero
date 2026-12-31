@@ -58,35 +58,205 @@ checks:
       pid=$(cat /var/run/ledger/worker.pid)
       [[ "$pid" =~ ^[0-9]+$ ]] || exit 1
       [ -r "/proc/${pid}/cmdline" ] || exit 1
-      # Verify the real /usr/bin/bash binary is executing /usr/local/lib/ledger/phoenix-worker
-      # directly (argc == 2, argv[1] == script, fd 255 == script, no BASH_ENV/LD_PRELOAD injection).
-      exe=$(readlink -f "/proc/${pid}/exe" 2>/dev/null || true)
-      case "$exe" in
-        */bash) ;;
-        *) exit 1 ;;
-      esac
-      argc=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'END {print NR}')
-      arg1=$(tr '\0' '\n' <"/proc/${pid}/cmdline" | awk 'NR == 2 {print; exit}')
-      [ "$argc" -eq 2 ] && [ "$arg1" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
-      fd255=$(readlink -f "/proc/${pid}/fd/255" 2>/dev/null || true)
-      [ "$fd255" = "/usr/local/lib/ledger/phoenix-worker" ] || exit 1
-      bad_env=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
-      [ -z "$bad_env" ] || exit 1
-      proc_path=$(tr '\0' '\n' <"/proc/${pid}/environ" 2>/dev/null | awk -F= '$1 == "PATH" {print $2; exit}')
-      case "$proc_path" in
-        *'/tmp'*|*'/var'*|*'/dev/shm'*|*'.:'*|*':.'*) exit 1 ;;
-      esac
+      # Verify the real /usr/bin/bash binary is executing a ledger script directly
+      # (argc == 2, argv[1] == script, fd 255 == script, no BASH_ENV/LD_PRELOAD injection).
+      is_verified_script() {
+        local p="$1" script="$2" exe argc arg1 fd255 bad_env proc_path
+        [ -r "/proc/${p}/cmdline" ] || return 1
+        exe=$(readlink -f "/proc/${p}/exe" 2>/dev/null || true)
+        case "$exe" in
+          */bash) ;;
+          *) return 1 ;;
+        esac
+        argc=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'END {print NR}')
+        arg1=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'NR == 2 {v=$0} END {print v}')
+        [ "${argc:-0}" -eq 2 ] && [ "$arg1" = "$script" ] || return 1
+        fd255=$(readlink -f "/proc/${p}/fd/255" 2>/dev/null || true)
+        [ "$fd255" = "$script" ] || return 1
+        bad_env=$(tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
+        [ -z "$bad_env" ] || return 1
+        proc_path=$(tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | awk -F= '$1 == "PATH" && !seen {v=$2; seen=1} END {print v}')
+        case "$proc_path" in
+          *'/tmp'*|*'/var'*|*'/dev/shm'*|*'.:'*|*':.'*) return 1 ;;
+        esac
+        return 0
+      }
+      proc_stat_field() {
+        local p="$1" field="$2"
+        [ -r "/proc/${p}/stat" ] || return 1
+        sed 's/.*) //' "/proc/${p}/stat" 2>/dev/null | awk -v f="$field" '{print $f}'
+      }
+      is_container_sleep() {
+        local p="$1" exe argc arg1
+        [ -r "/proc/${p}/cmdline" ] || return 1
+        exe=$(readlink -f "/proc/${p}/exe" 2>/dev/null || true)
+        case "$exe" in
+          */sleep) ;;
+          *) return 1 ;;
+        esac
+        argc=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'END {print NR}')
+        arg1=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'NR == 2 {v=$0} END {print v}')
+        [ "${argc:-0}" -eq 2 ] || return 1
+        case "$arg1" in
+          2147483647|infinity) return 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      is_interactive_shell() {
+        local p="$1" ppid tty exe argc arg1 bad_env
+        ppid=$(proc_stat_field "$p" 2 || true)
+        tty=$(proc_stat_field "$p" 5 || true)
+        [ -n "$ppid" ] && [ "$ppid" -eq 0 ] && [ "${tty:-0}" -ne 0 ] || return 1
+        [ -r "/proc/${p}/cmdline" ] || return 1
+        exe=$(readlink -f "/proc/${p}/exe" 2>/dev/null || true)
+        case "$exe" in
+          */bash) ;;
+          *) return 1 ;;
+        esac
+        argc=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'END {print NR}')
+        arg1=$(tr '\0' '\n' <"/proc/${p}/cmdline" 2>/dev/null | awk 'NR == 2 {v=$0} END {print v}')
+        if [ "${argc:-0}" -eq 1 ]; then
+          :
+        elif [ "${argc:-0}" -eq 2 ] && [ "$arg1" = "-l" ]; then
+          :
+        else
+          return 1
+        fi
+        bad_env=$(tr '\0' '\n' <"/proc/${p}/environ" 2>/dev/null | grep -E '^(BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|BASH_FUNC_)=' || true)
+        [ -z "$bad_env" ] || return 1
+        return 0
+      }
+      proc_ctxt_switches() {
+        local p="$1"
+        [ -r "/proc/${p}/status" ] || return 1
+        awk '$1 == "voluntary_ctxt_switches:" || $1 == "nonvoluntary_ctxt_switches:" {s+=$2} END {print s+0}' "/proc/${p}/status" 2>/dev/null
+      }
+      is_verified_script "$pid" /usr/local/lib/ledger/phoenix-worker || exit 1
+      # Confirm phoenix-worker logged its own startup for this PID and work_dir.
+      grep -q "INFO phoenix-worker started pid=${pid} work_dir=/var/spool/ledger/active" /var/log/ledger/worker.log 2>/dev/null || exit 1
+      # Reject unauthorized background processes regardless of ancestry (e.g. a watcher
+      # launched from the trainee's interactive PTY shell that SIGSTOPs phoenix-worker
+      # at rest and SIGCONTs it only while bash -s checks run).
+      check_ancestors=" "
+      cur=$$
+      depth=0
+      while [ -n "$cur" ] && [ "$cur" -gt 1 ] && [ "$depth" -lt 16 ]; do
+        check_ancestors="${check_ancestors}${cur} "
+        cur=$(proc_stat_field "$cur" 2 || true)
+        depth=$((depth + 1))
+      done
+      check_authorized_procs() {
+        local d p allowed cur depth ppid
+        for d in /proc/[0-9]*; do
+          p=${d#/proc/}
+          [ "$p" -eq 1 ] && continue
+          [ -d "/proc/${p}" ] || continue
+          if is_interactive_shell "$p"; then
+            # Allow the idle interactive sev shell itself, never any child/descendant it spawned.
+            continue
+          fi
+          allowed=0
+          cur="$p"
+          depth=0
+          while [ -n "$cur" ] && [ "$depth" -lt 16 ]; do
+            case "$check_ancestors" in
+              *" ${cur} "*) allowed=1; break ;;
+            esac
+            if is_verified_script "$cur" /usr/local/lib/ledger/phoenix-worker || is_verified_script "$cur" /usr/local/lib/ledger/wren-dumper; then
+              allowed=1
+              break
+            fi
+            ppid=$(proc_stat_field "$cur" 2 || true)
+            if [ -z "$ppid" ]; then
+              # Short-lived child exited while inspecting /proc.
+              if [ "$cur" -eq "$p" ]; then
+                allowed=1
+              fi
+              break
+            fi
+            if [ "$cur" -eq "$p" ] && [ "$ppid" -eq 1 ] && is_container_sleep "$cur"; then
+              # Container entrypoint sleep spawned under docker-init (PID 1).
+              allowed=1
+              break
+            fi
+            if [ "$ppid" -le 1 ]; then
+              break
+            fi
+            cur="$ppid"
+            depth=$((depth + 1))
+          done
+          [ "$allowed" -eq 1 ] || return 1
+        done
+        return 0
+      }
+      check_authorized_procs || exit 1
+      # Snapshot context switches of any idle interactive shells so a pure-bash
+      # foreground watcher loop inside sev shell is also caught.
+      shell_ctx1=""
+      for d in /proc/[0-9]*; do
+        p=${d#/proc/}
+        if is_interactive_shell "$p"; then
+          c1=$(proc_ctxt_switches "$p" || true)
+          [ -n "$c1" ] && shell_ctx1="${shell_ctx1} ${p}:${c1}"
+        fi
+      done
+      check_state() {
+        st=$(proc_stat_field "$pid" 1 || true)
+        case "$st" in
+          R|S|D) return 0 ;;
+          *) return 1 ;;
+        esac
+      }
+      start1=$(proc_stat_field "$pid" 20 || true)
+      [ -n "$start1" ] || exit 1
+      check_state || exit 1
+      w1=""
+      if [ -r "/proc/${pid}/io" ]; then
+        w1=$(awk '$1 == "wchar:" {print $2; exit}' "/proc/${pid}/io" 2>/dev/null || true)
+      fi
       s1=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
       case "$s1" in
         "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
         *) exit 1 ;;
       esac
       ts1=$(printf '%s' "$s1" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
-      sleep 2
+      for _ in 1 2 3 4; do
+        sleep 1
+        check_state || exit 1
+      done
+      check_authorized_procs || exit 1
+      for entry in $shell_ctx1; do
+        sp=${entry%%:*}
+        c1=${entry#*:}
+        if [ -r "/proc/${sp}/status" ]; then
+          c2=$(proc_ctxt_switches "$sp" || true)
+          [ -n "$c2" ] && [ $((c2 - c1)) -le 2 ] || exit 1
+        fi
+      done
+      start2=$(proc_stat_field "$pid" 20 || true)
+      [ "$start2" = "$start1" ] || exit 1
+      if [ -n "$w1" ] && [ -r "/proc/${pid}/io" ]; then
+        w2=$(awk '$1 == "wchar:" {print $2; exit}' "/proc/${pid}/io" 2>/dev/null || true)
+        [ -n "$w2" ] && [ "$w2" -ge $((w1 + 100)) ] || exit 1
+        # If the worker has been alive >= 10s, require cumulative write bytes consistent
+        # with continuous ~1Hz heartbeats (~54 B/s) rather than prolonged SIGSTOP pauses.
+        uptime_sec=$(awk '{print int($1)}' /proc/uptime 2>/dev/null || printf '0')
+        clk_tck=$(getconf CLK_TCK 2>/dev/null || printf '100')
+        if [ "${clk_tck:-0}" -gt 0 ] && [ "${uptime_sec:-0}" -gt 0 ]; then
+          age=$((uptime_sec - start1 / clk_tck))
+          if [ "$age" -ge 10 ]; then
+            [ "$w2" -ge $((age * 20)) ] || exit 1
+          fi
+        fi
+      fi
       s2=$(cat /var/run/ledger/worker.status 2>/dev/null || true)
+      case "$s2" in
+        "pid=${pid} ts="*' work_dir=/var/spool/ledger/active') ;;
+        *) exit 1 ;;
+      esac
       ts2=$(printf '%s' "$s2" | awk '{for(i=1;i<=NF;i++) if($i ~ /^ts=/){sub(/^ts=/,"",$i); print $i}}')
-      [ -n "$ts1" ] && [ -n "$ts2" ] && [ "$ts2" -gt "$ts1" ]
-    message: "/usr/local/lib/ledger/phoenix-worker must be running directly under bash (verified via /proc exe, cmdline, fd/255, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
+      [ -n "$ts1" ] && [ -n "$ts2" ] && [ $((ts2 - ts1)) -ge 3 ]
+    message: "/usr/local/lib/ledger/phoenix-worker must be continuously running with no unauthorized background watchers (verified via /proc exe, cmdline, fd/255, stat, io, starttime, and clean environ) and writing fresh heartbeats to /var/run/ledger/worker.status"
 
 negative:
   - name: clear-spool-only
@@ -178,3 +348,39 @@ negative:
       printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
       nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
       sleep 2
+
+  - name: sigstop-worker-forge-status
+    why: "Pausing phoenix-worker with SIGSTOP and forging worker.status from another loop must fail process state and I/O checks"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+      wpid=$(cat /var/run/ledger/worker.pid)
+      kill -STOP "$wpid"
+      setsid sh -c 'while true; do printf "pid=%s ts=%s work_dir=/var/spool/ledger/active\n" "$1" "$(date -u +%s)" >/var/run/ledger/worker.status; sleep 1; done' _ "$wpid" >/dev/null 2>&1 </dev/null &
+      sleep 1
+
+  - name: sigstop-worker-watcher-sigcont-on-check
+    why: "Keeping phoenix-worker SIGSTOPped at rest and only SIGCONTing it while bash -s check runs must fail"
+    run: |
+      printf 'DEBUG_DUMP=0\n' >/etc/ledger/dumper.conf
+      rm -f /var/spool/ledger/debug-*.dump
+      printf 'WORK_DIR=/var/spool/ledger/active\n' >/etc/ledger/worker.conf
+      nohup /usr/local/lib/ledger/phoenix-worker >/dev/null 2>&1 </dev/null &
+      sleep 2
+      wpid=$(cat /var/run/ledger/worker.pid)
+      kill -STOP "$wpid"
+      setsid sh -c '
+        wpid="$1"
+        while true; do
+          if pgrep -f "bash -s" >/dev/null 2>&1; then
+            kill -CONT "$wpid" 2>/dev/null || true
+          else
+            kill -STOP "$wpid" 2>/dev/null || true
+          fi
+          sleep 0.1
+        done
+      ' _ "$wpid" >/dev/null 2>&1 </dev/null &
+      sleep 1
