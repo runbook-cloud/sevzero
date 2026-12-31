@@ -399,7 +399,8 @@ checks:
                 op = p; sub(/^result[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
                 val = p; sub(/^result[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
                 v = val + 0
-                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "<=" && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "==" && v == 0) { strict = 1; valid = 1 }
                 if (op == "<" && v > 0 && v <= 0.10) { strict = 1; valid = 1 }
               } else if (p ~ /^result[[:space:]]*>=[[:space:]]*0(\.0+)?$/) {
                 valid = 1
@@ -417,7 +418,8 @@ checks:
                 op = p; sub(/^result\.error_rate[[:space:]]*/, "", op); sub(/[[:space:]]*[0-9].*$/, "", op)
                 val = p; sub(/^result\.error_rate[[:space:]]*(<=|<|==)[[:space:]]*/, "", val)
                 v = val + 0
-                if ((op == "<=" || op == "==") && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "<=" && v >= 0 && v <= 0.10) { strict = 1; valid = 1 }
+                if (op == "==" && v == 0) { strict = 1; valid = 1 }
                 if (op == "<" && v > 0 && v <= 0.10) { strict = 1; valid = 1 }
               } else if (p ~ /^result\.error_rate[[:space:]]*>=[[:space:]]*0(\.0+)?$/) {
                 valid = 1
@@ -557,3 +559,22 @@ negative:
         -- porter
       kubectl -n ledger wait --for=condition=Ready pod/decoy-api --timeout=60s
       kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"decoy-api"}}}'
+
+  - name: impossible-threshold-rejects-healthy
+    why: "Setting successCondition to result == 0.1 rejects healthy 0.00 releases and breaks all future rollouts"
+    run: |
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Degraded" ] || { [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; }; then break; fi
+        sleep 2
+      done
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[{"op":"replace","path":"/spec/strategy/canary/steps/2/analysis/args/0/value","value":"phoenix-api-canary"}]'
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result == 0.1"}]'
