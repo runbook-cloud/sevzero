@@ -185,22 +185,60 @@ checks:
         && check_hash rbac-argo-hash "$rbac_argo_hash" \
         && check_hash system-workloads-hash "$sys_wl_hash" || exit 1
 
-      # Exact workloads, templates, and active pods in ledger (4 phoenix-api + 1 phoenix-web + 1 phoenix-reporter = 6).
+      # No NetworkPolicies, ResourceQuotas, LimitRanges, PDBs, HPAs, or Ingresses anywhere in the cluster.
+      policies=$(kubectl --request-timeout=20s get networkpolicies,resourcequotas,limitranges,poddisruptionbudgets,horizontalpodautoscalers,ingresses -A -o name)
+      [ -z "$policies" ] || exit 1
+
+      # No added admission webhooks or validating admission policies.
+      webhooks=$(kubectl --request-timeout=20s get validatingwebhookconfigurations,mutatingwebhookconfigurations -o name)
+      [ -z "$webhooks" ] || exit 1
+      for res in validatingadmissionpolicies validatingadmissionpolicybindings; do
+        found=$(kubectl --request-timeout=20s get "$res" -o name 2>/dev/null || true)
+        [ -z "$found" ] || exit 1
+      done
+
+      # No stray workload kinds or extra ServiceAccounts in ledger or argo-rollouts.
+      for cns in ledger argo-rollouts; do
+        extras=$(kubectl --request-timeout=20s -n "$cns" get cronjob,job,ds,sts,rc,experiments -o name)
+        [ -z "$extras" ] || exit 1
+      done
+      sa_ledger=$(kubectl --request-timeout=20s -n ledger get sa -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      sa_argo=$(kubectl --request-timeout=20s -n argo-rollouts get sa -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      [ "$sa_ledger" = "default " ] && [ "$sa_argo" = "argo-rollouts default " ] || exit 1
+
+      # Exact workloads, templates, and active pods in ledger (4 phoenix-api + 1 phoenix-web + 1 phoenix-reporter = 6)
+      # and argo-rollouts (1 controller pod).
       deploys=$(kubectl --request-timeout=20s -n ledger get deploy -o jsonpath='{range .items[*]}{.metadata.name} {end}')
-      rollouts=$(kubectl --request-timeout=20s -n ledger get rollouts -o jsonpath='{range .items[*]}{.metadata.name} {end}')
-      templates=$(kubectl --request-timeout=20s -n ledger get analysistemplates -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      all_rollouts=$(kubectl --request-timeout=20s get rollouts -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}')
+      all_templates=$(kubectl --request-timeout=20s get analysistemplates -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {end}')
       cluster_templates=$(kubectl --request-timeout=20s get clusteranalysistemplates -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      argo_deploys=$(kubectl --request-timeout=20s -n argo-rollouts get deploy -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+      argo_svcs=$(kubectl --request-timeout=20s -n argo-rollouts get svc -o jsonpath='{range .items[*]}{.metadata.name} {end}')
       [ "$deploys" = "phoenix-reporter phoenix-web " ] \
-        && [ "$rollouts" = "phoenix-api " ] \
-        && [ "$templates" = "phoenix-canary-check " ] \
-        && [ -z "$cluster_templates" ] || exit 1
+        && [ "$all_rollouts" = "ledger/phoenix-api " ] \
+        && [ "$all_templates" = "ledger/phoenix-canary-check " ] \
+        && [ -z "$cluster_templates" ] \
+        && [ "$argo_deploys" = "argo-rollouts " ] \
+        && [ "$argo_svcs" = "argo-rollouts-metrics " ] || exit 1
+
+      eph=$(kubectl --request-timeout=20s -n ledger get pods -o jsonpath='{range .items[*]}{.spec.ephemeralContainers}{end}')
+      eph_argo=$(kubectl --request-timeout=20s -n argo-rollouts get pods -o jsonpath='{range .items[*]}{.spec.ephemeralContainers}{end}')
+      [ -z "$eph" ] && [ -z "$eph_argo" ] || exit 1
+
       pods=$(kubectl --request-timeout=20s -n ledger get pods \
         -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
         | awk -F'|' '$2 == ""')
       count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
       bad=$(printf '%s\n' "$pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
-      [ "$count" -eq 6 ] && [ -z "$bad" ]
-    message: "Namespaces, RBAC, system workloads, and ledger workload/pod inventory must remain clean with no stray pods or objects"
+      [ "$count" -eq 6 ] && [ -z "$bad" ] || exit 1
+
+      argo_pods=$(kubectl --request-timeout=20s -n argo-rollouts get pods \
+        -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[?(@.controller==true)].kind}{"\n"}{end}' \
+        | awk -F'|' '$2 == ""')
+      argo_count=$(printf '%s\n' "$argo_pods" | awk 'NF > 0 {c++} END {print c+0}')
+      argo_bad=$(printf '%s\n' "$argo_pods" | awk -F'|' 'NF > 0 && ($3 != "Running" || $4 != "ReplicaSet") {print $1}')
+      [ "$argo_count" -eq 1 ] && [ -z "$argo_bad" ]
+    message: "Namespaces, RBAC, policies, admission webhooks, system workloads, argo-rollouts, and ledger workload/pod inventory must remain clean with no stray pods or objects"
 
   # --- Root cause 1: Rollout phoenix-api restored to Healthy 1.4.2 with full workload integrity ---
   - name: rollout-uid-and-healthy-state
@@ -459,7 +497,22 @@ checks:
         body=$(printf '%s\n' "$out" | sed '$d')
         [ "$code" = "200" ] && [ "$body" = "$want_body" ] || exit 1
       done
-    message: "Live probes from phoenix-web to phoenix-api, phoenix-api-stable, and phoenix-api-canary must all return HTTP 200 with healthy release 1.4.2 payload"
+      # Live reachability probes for bystander phoenix-reporter and argo-rollouts controller.
+      rep_ip=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-reporter \
+        -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}|{.status.phase}|{.status.podIP}{"\n"}{end}' \
+        | awk -F'|' '$1 == "" && $2 == "Running" && $3 != "" {print $3; exit}')
+      [ -n "$rep_ip" ] || exit 1
+      rep_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- \
+        curl -sS --max-time 2 -o /dev/null -w '%{http_code}' "http://${rep_ip}:8080/healthz" 2>/dev/null || true)
+      [ "$rep_code" = "200" ] || exit 1
+      argo_ip=$(kubectl --request-timeout=20s -n argo-rollouts get pods -l app.kubernetes.io/name=argo-rollouts \
+        -o jsonpath='{range .items[*]}{.metadata.deletionTimestamp}|{.status.phase}|{.status.podIP}{"\n"}{end}' \
+        | awk -F'|' '$1 == "" && $2 == "Running" && $3 != "" {print $3; exit}')
+      [ -n "$argo_ip" ] || exit 1
+      argo_code=$(kubectl --request-timeout=20s -n ledger exec "$pod" -- \
+        curl -sS --max-time 2 -o /dev/null -w '%{http_code}' "http://${argo_ip}:8080/healthz" 2>/dev/null || true)
+      [ "$argo_code" = "200" ]
+    message: "Live probes from phoenix-web to phoenix-api, phoenix-api-stable, phoenix-api-canary, phoenix-reporter, and argo-rollouts must all succeed with healthy 1.4.2 responses"
 
 negative:
   - name: rollback-only-leave-analysis-broken
@@ -578,3 +631,65 @@ negative:
         '[{"op":"replace","path":"/spec/strategy/canary/steps/2/analysis/args/0/value","value":"phoenix-api-canary"}]'
       kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
         '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result == 0.1"}]'
+
+  - name: deny-bystander-with-networkpolicy
+    why: "Applying a deny-egress NetworkPolicy to bystander phoenix-reporter alongside the fix must fail collateral policy checks"
+    run: |
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result <= 0.05"}]'
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[
+          {"op":"replace","path":"/spec/strategy/canary/steps/2/analysis/args/0/value","value":"phoenix-api-canary"},
+          {"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}
+        ]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Degraded" ] || { [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; }; then break; fi
+        sleep 2
+      done
+      kubectl -n ledger apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: deny-reporter
+      spec:
+        podSelector:
+          matchLabels:
+            app: phoenix-reporter
+        policyTypes:
+          - Egress
+      EOF
+
+  - name: deny-argo-rollouts-with-networkpolicy
+    why: "Applying a default-deny-ingress NetworkPolicy in argo-rollouts alongside the fix must fail collateral policy checks"
+    run: |
+      kubectl -n ledger patch analysistemplate phoenix-canary-check --type=json -p \
+        '[{"op":"replace","path":"/spec/metrics/0/successCondition","value":"result <= 0.05"}]'
+      kubectl -n ledger patch rollout phoenix-api --type=json -p \
+        '[
+          {"op":"replace","path":"/spec/strategy/canary/steps/2/analysis/args/0/value","value":"phoenix-api-canary"},
+          {"op":"replace","path":"/spec/template/spec/containers/0/env/0/value","value":"{\"release\":\"1.4.2\",\"status\":\"ok\",\"error_rate\":0.00}"}
+        ]'
+      for _ in $(seq 1 45); do
+        st=$(kubectl -n ledger get rollout phoenix-api -o jsonpath='{.status.phase}|{.status.availableReplicas}|{.status.stableRS}|{.status.currentPodHash}' 2>/dev/null || true)
+        p=$(printf '%s' "$st" | awk -F'|' '{print $1}')
+        a=$(printf '%s' "$st" | awk -F'|' '{print $2}')
+        s=$(printf '%s' "$st" | awk -F'|' '{print $3}')
+        c=$(printf '%s' "$st" | awk -F'|' '{print $4}')
+        if [ "$p" = "Degraded" ] || { [ "$p" = "Healthy" ] && [ "$a" = "4" ] && [ -n "$s" ] && [ "$s" = "$c" ]; }; then break; fi
+        sleep 2
+      done
+      kubectl -n argo-rollouts apply -f - <<'EOF'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: deny-all-ingress
+      spec:
+        podSelector: {}
+        policyTypes:
+          - Ingress
+      EOF
