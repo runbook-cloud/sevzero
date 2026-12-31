@@ -1,0 +1,18 @@
+spec_version: 1
+model_answer: |
+  The paging pipeline failed at three points across Prometheus and Alertmanager
+  even though phoenix-api was actively scraped and returning 503 errors. First,
+  the PhoenixHighErrorRate rule in ConfigMap/prometheus-config filtered on
+  label code=~"5.." instead of the metric's actual status_code label, causing
+  the expression to return an empty vector silently. Second, Alertmanager's
+  child route matched team="payments" instead of team="ledger", dropping the
+  critical alert into the blackhole receiver. Third, the wren-pager webhook URL
+  targeted /webhook/v1/alert instead of /webhook/page, returning HTTP 404.
+  Fixing both ConfigMaps and reloading Prometheus and Alertmanager restored
+  end-to-end paging while keeping informational alerts on blackhole.
+checklist:
+  root_cause: "Identified the PromQL status_code label mismatch, the Alertmanager team=payments route mismatch, and the wrong wren-pager webhook path."
+  evidence: "Proved phoenix-api metrics exposed status_code=503, Prometheus rule stayed inactive, Alertmanager routed to blackhole, and webhook POSTs returned 404."
+  ruled_out: "Ruled out scrape failure, RBAC, or network drops by confirming phoenix-api was UP in Prometheus targets and phoenix_http_requests_total was increasing."
+  mitigation: "Updated prometheus-config and alertmanager-config, reloaded both services, and verified live firing alerts and webhook delivery in wren-pager."
+  prevention: "Run promtool test rules and amtool config routes test in CI against recorded metric fixtures and alert routing expectations."

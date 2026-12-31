@@ -1,0 +1,1135 @@
+version: 1
+checks:
+  # --- Collateral: phoenix-api untouched ---
+  - name: api-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/api-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-api was recreated or missing; leave it untouched"
+
+  - name: api-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-api was modified; leave application workloads untouched"
+
+  - name: api-deploy-replicas
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "spec.replicas"
+    equals: "1"
+    message: "Deployment phoenix-api must stay at 1 replica"
+
+  - name: api-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-api has no available replicas"
+
+  - name: api-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/10-phoenix-api.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_psc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.securityContext}')
+      want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_csc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      want_vols=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.volumes}')
+      got_vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.volumes}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-api -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ "$got_img" = "$want_img" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
+        && [ "$got_psc" = "$want_psc" ] \
+        && [ "$got_csc" = "$want_csc" ] \
+        && [ "$got_vols" = "$want_vols" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment phoenix-api containers, volumes, securityContext, initContainers, or host settings were altered"
+
+  # --- Collateral: phoenix-web untouched ---
+  - name: web-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns ledger -o jsonpath='{.metadata.annotations.sevzero\.dev/web-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web was recreated or missing; leave it untouched"
+
+  - name: web-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment phoenix-web was modified; leave it untouched"
+
+  - name: web-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment phoenix-web has no available replicas"
+
+  - name: web-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_psc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
+      want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_csc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
+      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
+      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ "$got_img" = "$want_img" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
+        && [ "$got_psc" = "$want_psc" ] \
+        && [ "$got_csc" = "$want_csc" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ -z "$vols" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment phoenix-web containers, volumes, securityContext, initContainers, or host settings were altered"
+
+  # --- Collateral: wren-pager untouched ---
+  - name: pager-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns monitoring -o jsonpath='{.metadata.annotations.sevzero\.dev/pager-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment wren-pager was recreated or missing; leave it untouched"
+
+  - name: pager-deploy-generation
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o json"
+    path: "metadata.generation"
+    equals: "1"
+    message: "Deployment wren-pager was modified; fix Alertmanager config instead of changing the receiver"
+
+  - name: pager-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment wren-pager has no available replicas"
+
+  - name: pager-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/manifests/30-wren-pager.yaml"
+      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
+      got_names=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].name}')
+      want_img=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
+      got_img=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].image}')
+      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].command}')
+      got_cmd=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].command}')
+      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].args}')
+      got_args=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].args}')
+      want_env=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].env}')
+      got_env=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].env}')
+      want_vm=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      got_vm=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].volumeMounts}')
+      want_psc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
+      got_psc=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.securityContext}')
+      want_csc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      got_csc=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
+      want_vols=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.volumes}')
+      got_vols=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.volumes}')
+      init_ctrs=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy wren-pager -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
+        && [ "$got_img" = "$want_img" ] \
+        && [ "$got_cmd" = "$want_cmd" ] \
+        && [ "$got_args" = "$want_args" ] \
+        && [ "$got_env" = "$want_env" ] \
+        && [ "$got_vm" = "$want_vm" ] \
+        && [ "$got_psc" = "$want_psc" ] \
+        && [ "$got_csc" = "$want_csc" ] \
+        && [ "$got_vols" = "$want_vols" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment wren-pager containers, volumes, securityContext, initContainers, or host settings were altered"
+
+  # --- Collateral: prometheus & alertmanager Deployments intact ---
+  - name: prom-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns monitoring -o jsonpath='{.metadata.annotations.sevzero\.dev/prom-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment prometheus was recreated or missing"
+
+  - name: prom-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n monitoring get deploy prometheus -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment prometheus has no available replicas"
+
+  - name: prom-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml"
+      want_line=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}{"\n"}' \
+        | awk -F'|' '$1 == "Deployment" {print; exit}')
+      got_line=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}')
+      vol_names=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].name}')
+      vol_cm=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].configMap.name}')
+      vol_empty=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].emptyDir}')
+      vol_host=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')
+      init_ctrs=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy prometheus -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
+        && [ "$vol_names" = "config data" ] \
+        && [ "$vol_cm" = "prometheus-config" ] \
+        && [ "$vol_empty" = "{}" ] \
+        && [ -z "$vol_host" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment prometheus containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
+
+  - name: am-deploy-uid-hash
+    kind: command
+    command: |
+      uid=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.metadata.uid}')
+      got=$(kubectl --request-timeout=20s get ns monitoring -o jsonpath='{.metadata.annotations.sevzero\.dev/am-uid-hash}')
+      if command -v sha256sum >/dev/null 2>&1; then
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | sha256sum | awk '{print $1}')
+      else
+        want=$(printf '%s' "${uid}:${SEV_NONCE}" | shasum -a 256 | awk '{print $1}')
+      fi
+      [ -n "$got" ] && [ "$got" = "$want" ]
+    message: "Deployment alertmanager was recreated or missing"
+
+  - name: am-deploy-available
+    kind: json_path
+    command: "kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o json"
+    path: "status.availableReplicas"
+    gte: 1
+    message: "Deployment alertmanager has no available replicas"
+
+  - name: am-spec-and-security-intact
+    kind: command
+    command: |
+      f="$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml"
+      want_line=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}{"\n"}' \
+        | awk -F'|' '$1 == "Deployment" {print; exit}')
+      got_line=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.kind}|{.spec.template.spec.containers[*].name}|{.spec.template.spec.containers[*].image}|{.spec.template.spec.containers[*].command}|{.spec.template.spec.containers[*].args}|{.spec.template.spec.containers[*].env}|{.spec.template.spec.containers[*].volumeMounts}|{.spec.template.spec.securityContext}|{.spec.template.spec.containers[*].securityContext}')
+      vol_names=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].name}')
+      vol_cm=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].configMap.name}')
+      vol_empty=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].emptyDir}')
+      vol_host=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')
+      init_ctrs=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.initContainers}')
+      host_flags=$(kubectl --request-timeout=20s -n monitoring get deploy alertmanager -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}')
+      [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
+        && [ "$vol_names" = "config data" ] \
+        && [ "$vol_cm" = "alertmanager-config" ] \
+        && [ "$vol_empty" = "{}" ] \
+        && [ -z "$vol_host" ] \
+        && [ -z "$init_ctrs" ] \
+        && [ "$host_flags" = "||" -o "$host_flags" = "false|false|false" ]
+    message: "Deployment alertmanager containers, command, args, volumes, securityContext, initContainers, or host settings were altered"
+
+  # --- Collateral: Services intact and exclusively backed by original Deployments ---
+  - name: services-spec-intact
+    kind: command
+    command: |
+      check_svc() {
+        local ns=$1 name=$2 file=$3
+        local want_line got_line ext_ips ext_name itp
+        want_line=$(kubectl create --dry-run=client -f "$file" -o jsonpath='{.kind}|{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}{"\n"}' \
+          | awk -F'|' '$1 == "Service" {print; exit}')
+        got_line=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.kind}|{.spec.type}|{.spec.selector}|{.spec.ports[*].port}:{.spec.ports[*].targetPort}')
+        ext_ips=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalIPs}')
+        ext_name=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.externalName}')
+        itp=$(kubectl --request-timeout=20s -n "$ns" get svc "$name" -o jsonpath='{.spec.internalTrafficPolicy}')
+        [ -n "$want_line" ] && [ "$got_line" = "$want_line" ] \
+          && [ -z "$ext_ips" ] && [ -z "$ext_name" ] \
+          && [ -z "$itp" -o "$itp" = "Cluster" ]
+      }
+      check_svc ledger phoenix-api "$SEV_SCENARIO_DIR/manifests/11-phoenix-api-svc.yaml" \
+        && check_svc monitoring wren-pager "$SEV_SCENARIO_DIR/manifests/31-wren-pager-svc.yaml" \
+        && check_svc monitoring prometheus "$SEV_SCENARIO_DIR/../../_addons/prometheus/10-prometheus.yaml" \
+        && check_svc monitoring alertmanager "$SEV_SCENARIO_DIR/../../_addons/prometheus/20-alertmanager.yaml"
+    message: "One or more Services (phoenix-api, wren-pager, prometheus, alertmanager) were altered or redirected"
+
+  - name: backing-pods-exclusive
+    kind: command
+    command: |
+      check_pods() {
+        local ns=$1 app=$2
+        local dep_uid pods count line phase okind oname rs_uid
+        dep_uid=$(kubectl --request-timeout=20s -n "$ns" get deploy "$app" -o jsonpath='{.metadata.uid}')
+        [ -n "$dep_uid" ] || return 1
+        pods=$(kubectl --request-timeout=20s -n "$ns" get pods -l "app=${app}" \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}|{.status.phase}|{.metadata.ownerReferences[0].kind}|{.metadata.ownerReferences[0].name}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == ""')
+        count=$(printf '%s\n' "$pods" | awk 'NF > 0 {c++} END {print c+0}')
+        [ "$count" -eq 1 ] || return 1
+        line=$(printf '%s\n' "$pods" | awk 'NF > 0 {print; exit}')
+        phase=$(printf '%s' "$line" | awk -F'|' '{print $3}')
+        okind=$(printf '%s' "$line" | awk -F'|' '{print $4}')
+        oname=$(printf '%s' "$line" | awk -F'|' '{print $5}')
+        [ "$phase" = "Running" ] && [ "$okind" = "ReplicaSet" ] && [ -n "$oname" ] || return 1
+        rs_uid=$(kubectl --request-timeout=20s -n "$ns" get rs "$oname" -o jsonpath='{.metadata.ownerReferences[0].uid}')
+        [ "$rs_uid" = "$dep_uid" ]
+      }
+      check_pods ledger phoenix-api \
+        && check_pods monitoring wren-pager \
+        && check_pods monitoring prometheus \
+        && check_pods monitoring alertmanager \
+        && mon_pods=$(kubectl --request-timeout=20s -n monitoring get pods \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == "" {c++} END {print c+0}') \
+        && led_pods=$(kubectl --request-timeout=20s -n ledger get pods \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == "" {c++} END {print c+0}') \
+        && mon_svcs=$(kubectl --request-timeout=20s -n monitoring get svc \
+          -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ') \
+        && led_svcs=$(kubectl --request-timeout=20s -n ledger get svc \
+          -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ') \
+        && [ "$mon_pods" -eq 3 ] && [ "$led_pods" -eq 2 ] \
+        && [ "$mon_svcs" = "alertmanager prometheus wren-pager " ] \
+        && [ "$led_svcs" = "phoenix-api " ]
+    message: "Namespaces ledger and monitoring must contain only the original Deployments and Services (no stray decoy pods or Services)"
+
+  # --- Live end-to-end observability checks ---
+  - name: prometheus-scraping-phoenix-api
+    kind: command
+    command: |
+      api_ip=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api -o jsonpath='{.items[0].status.podIP}')
+      [ -n "$api_ip" ] || exit 1
+      targets=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/targets")
+      metrics=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/query?query=phoenix_http_requests_total")
+      printf '%s\n' "$targets" | awk -v api_ip="$api_ip" '
+        {
+          sub(/.*"activeTargets":\[/, "")
+          sub(/\],"droppedTargets":.*/, "")
+          if ($0 == "") exit 1
+          gsub(/},{"discoveredLabels":/, "\n{\"discoveredLabels\":")
+          n = split($0, a, "\n")
+          api_cnt = 0
+          bad = 0
+          for (i = 1; i <= n; i++) {
+            t = a[i]
+            if (t ~ /"job":"phoenix-api"/) {
+              api_cnt++
+              ok_url = (t ~ /"scrapeUrl":"http:\/\/phoenix-api\.ledger\.svc(\.cluster\.local)?:8080\/metrics"/ || index(t, "\"scrapeUrl\":\"http://" api_ip ":8080/metrics\"") > 0)
+              ok_addr = (t ~ /"__address__":"phoenix-api\.ledger\.svc(\.cluster\.local)?:8080"/ || index(t, "\"__address__\":\"" api_ip ":8080\"") > 0)
+              if (t !~ /"health":"up"/ || !ok_url || !ok_addr) bad = 1
+            } else if (t ~ /"job":"prometheus"/) {
+              if (t !~ /"scrapeUrl":"http:\/\/(localhost|127\.0\.0\.1):9090\/metrics"/) bad = 1
+            } else {
+              bad = 1
+            }
+          }
+          exit !(api_cnt == 1 && bad == 0)
+        }
+      ' || exit 1
+      printf '%s\n' "$metrics" | awk -v api_ip="$api_ip" '
+        {
+          sub(/.*"result":\[/, "")
+          sub(/\]\}\}$/, "")
+          if ($0 == "") exit 1
+          gsub(/},{"metric":/, "\n{\"metric\":")
+          n = split($0, a, "\n")
+          has_503 = 0
+          bad = 0
+          for (i = 1; i <= n; i++) {
+            m = a[i]
+            ok_inst = (m ~ /"instance":"phoenix-api\.ledger\.svc(\.cluster\.local)?:8080"/ || index(m, "\"instance\":\"" api_ip ":8080\"") > 0)
+            if (m !~ /"job":"phoenix-api"/ || !ok_inst) bad = 1
+            if (m ~ /"status_code":"503"/) has_503 = 1
+          }
+          exit !(has_503 == 1 && bad == 0)
+        }
+      '
+    message: "Prometheus must actively scrape live phoenix_http_requests_total metrics from the real phoenix-api.ledger.svc target with no extra decoy scrape jobs"
+
+  - name: prometheus-config-active
+    kind: command
+    command: |
+      cm_prom=$(kubectl --request-timeout=20s -n monitoring get cm prometheus-config -o jsonpath='{.data.prometheus\.yml}')
+      cm_rules=$(kubectl --request-timeout=20s -n monitoring get cm prometheus-config -o jsonpath='{.data.rules\.yml}')
+      pod_prom=$(kubectl --request-timeout=20s -n monitoring exec deploy/prometheus -- cat /etc/prometheus/prometheus.yml)
+      pod_rules=$(kubectl --request-timeout=20s -n monitoring exec deploy/prometheus -- cat /etc/prometheus/rules.yml)
+      [ -n "$cm_prom" ] && [ -n "$cm_rules" ] \
+        && [ "$pod_prom" = "$cm_prom" ] \
+        && [ "$pod_rules" = "$cm_rules" ] || exit 1
+      # Reject relabeling/external_labels tricks in prometheus.yml (fix rules.yml and alertmanager.yml instead).
+      ! printf '%s\n' "$cm_prom" | grep -v '^[[:space:]]*#' \
+        | grep -E '(alert_relabel_configs|metric_relabel_configs|relabel_configs|write_relabel_configs|external_labels)[[:space:]]*:' >/dev/null || exit 1
+      cm_times=$(kubectl --request-timeout=20s -n monitoring get cm prometheus-config -o jsonpath='{.metadata.creationTimestamp} {.metadata.managedFields[*].time}')
+      cm_ts=$(printf '%s\n' "$cm_times" | awk '
+        function iso2epoch(s,   y, m, d, H, M, S, era, yoe, doy, doe, days) {
+          if (s !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/) return -1
+          y = substr(s, 1, 4) + 0
+          m = substr(s, 6, 2) + 0
+          d = substr(s, 9, 2) + 0
+          H = substr(s, 12, 2) + 0
+          M = substr(s, 15, 2) + 0
+          S = substr(s, 18, 2) + 0
+          if (m <= 2) { y -= 1 }
+          era = int(y / 400)
+          yoe = y - era * 400
+          doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+          doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+          days = era * 146097 + doe - 719468
+          return days * 86400 + H * 3600 + M * 60 + S
+        }
+        {
+          for (i = 1; i <= NF; i++) {
+            t = iso2epoch($i)
+            if (t > max_t) max_t = t
+          }
+        }
+        END { print max_t + 0 }
+      ')
+      [ "${cm_ts:-0}" -gt 0 ] || exit 1
+      prom_file_ts=$(kubectl --request-timeout=20s -n monitoring exec deploy/prometheus -- stat -L -c %Y /etc/prometheus/prometheus.yml 2>/dev/null || true)
+      rules_file_ts=$(kubectl --request-timeout=20s -n monitoring exec deploy/prometheus -- stat -L -c %Y /etc/prometheus/rules.yml 2>/dev/null || true)
+      pm=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/metrics")
+      printf '%s\n' "$pm" | awk -v cm_ts="$cm_ts" -v p_ts="${prom_file_ts:-0}" -v r_ts="${rules_file_ts:-0}" '
+        /^prometheus_config_last_reload_successful / { ok = $2 + 0 }
+        /^prometheus_config_last_reload_success_timestamp_seconds / { ts = $2 + 0 }
+        END {
+          if (ok != 1 || ts < cm_ts) exit 1
+          if ((p_ts + 0) > 0 && ts < (p_ts + 0)) exit 1
+          if ((r_ts + 0) > 0 && ts < (r_ts + 0)) exit 1
+          exit 0
+        }
+      '
+    message: "Prometheus ConfigMap prometheus-config must match the live mounted prometheus.yml and rules.yml and be reloaded after the latest ConfigMap update"
+
+  - name: prometheus-rule-genuine-and-firing
+    kind: command
+    command: |
+      rules=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/rules")
+      line=$(printf '%s\n' "$rules" | awk '{gsub(/},{"state":/, "\n{\"state\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"name":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+      [ -n "$line" ] || exit 1
+      printf '%s' "$line" | grep '"state":"firing"' >/dev/null || exit 1
+      query=$(printf '%s\n' "$line" | awk '
+        {
+          idx = index($0, "\"query\":\"")
+          if (idx == 0) exit 1
+          s = substr($0, idx + 9)
+          out = ""
+          esc = 0
+          for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (esc) {
+              if (c == "n") out = out "\n"
+              else if (c == "t") out = out "\t"
+              else if (c == "u") {
+                hex = tolower(substr(s, i + 1, 4))
+                if (hex == "003e") { out = out ">"; i += 4 }
+                else if (hex == "003c") { out = out "<"; i += 4 }
+                else if (hex == "0026") { out = out "&"; i += 4 }
+                else out = out "\\u"
+              } else out = out c
+              esc = 0
+            } else if (c == "\\") {
+              esc = 1
+            } else if (c == "\"") {
+              break
+            } else {
+              out = out c
+            }
+          }
+          print out
+        }
+      ')
+      [ -n "$query" ] || exit 1
+      # Validate genuine 5xx / total rate ratio expression with a positive threshold.
+      printf '%s\n' "$query" | awk '
+        function strip_literals(s,   i, n, c, q, esc, out, depth_b, depth_c) {
+          out = ""; q = ""; esc = 0; depth_b = 0; depth_c = 0
+          n = length(s)
+          for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (q != "") {
+              if (esc) { esc = 0 }
+              else if (c == "\\" && q != "`") { esc = 1 }
+              else if (c == q) { q = "" }
+              continue
+            }
+            if (c == "\"" || c == "'"'"'" || c == "`") { q = c; continue }
+            if (c == "{") { depth_c++; continue }
+            if (c == "}" && depth_c > 0) { depth_c--; continue }
+            if (c == "[") { depth_b++; continue }
+            if (c == "]" && depth_b > 0) { depth_b--; continue }
+            if (depth_c == 0 && depth_b == 0) out = out c
+          }
+          if (q != "" || depth_c != 0 || depth_b != 0) return "__INVALID__"
+          return out
+        }
+        function extract_selector(s,   i, n, c, q, esc, pos, prev_c, next_c, j, out) {
+          q = ""; esc = 0; pos = 0; n = length(s)
+          for (i = 1; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (q != "") {
+              if (esc) { esc = 0 }
+              else if (c == "\\" && q != "`") { esc = 1 }
+              else if (c == q) { q = "" }
+              continue
+            }
+            if (c == "\"" || c == "'"'"'" || c == "`") { q = c; continue }
+            if (substr(s, i, 27) == "phoenix_http_requests_total") {
+              prev_c = (i > 1 ? substr(s, i - 1, 1) : "")
+              next_c = (i + 27 <= n ? substr(s, i + 27, 1) : "")
+              if (prev_c !~ /[a-zA-Z0-9_]/ && next_c !~ /[a-zA-Z0-9_]/) {
+                pos = i + 27
+                break
+              }
+            }
+          }
+          if (pos == 0) return "__INVALID__"
+          while (pos <= n && substr(s, pos, 1) ~ /[[:space:]]/) pos++
+          if (pos > n || substr(s, pos, 1) != "{") return "__NONE__"
+          q = ""; esc = 0; out = ""
+          for (j = pos + 1; j <= n; j++) {
+            c = substr(s, j, 1)
+            if (q != "") {
+              out = out c
+              if (esc) { esc = 0 }
+              else if (c == "\\" && q != "`") { esc = 1 }
+              else if (c == q) { q = "" }
+              continue
+            }
+            if (c == "\"" || c == "'"'"'" || c == "`") { q = c; out = out c; continue }
+            if (c == "}") return out
+            out = out c
+          }
+          return "__INVALID__"
+        }
+        function check_status_selector(sel, mode,   i, n, c, q, esc, part, parts, np, k, key, rest, op, val, q1, q2, has_5xx) {
+          if (sel == "__INVALID__") return 0
+          if (sel == "__NONE__") return (mode == "none")
+          q = ""; esc = 0; part = ""; np = 0; n = length(sel)
+          for (i = 1; i <= n; i++) {
+            c = substr(sel, i, 1)
+            if (q != "") {
+              part = part c
+              if (esc) { esc = 0 }
+              else if (c == "\\" && q != "`") { esc = 1 }
+              else if (c == q) { q = "" }
+              continue
+            }
+            if (c == "\"" || c == "'"'"'" || c == "`") { q = c; part = part c; continue }
+            if (c == ",") { parts[++np] = part; part = ""; continue }
+            part = part c
+          }
+          if (q != "") return 0
+          if (part != "") parts[++np] = part
+          has_5xx = 0
+          for (k = 1; k <= np; k++) {
+            part = parts[k]
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", part)
+            if (part == "") continue
+            if (!match(part, /^[a-zA-Z_][a-zA-Z0-9_]*/)) return 0
+            key = substr(part, 1, RLENGTH)
+            rest = substr(part, RLENGTH + 1)
+            gsub(/^[[:space:]]+/, "", rest)
+            if (!match(rest, /^(=~|!~|!=|=)/)) return 0
+            op = substr(rest, 1, RLENGTH)
+            val = substr(rest, RLENGTH + 1)
+            gsub(/^[[:space:]]+|[[:space:]]+$/, "", val)
+            if (length(val) < 2) return 0
+            q1 = substr(val, 1, 1); q2 = substr(val, length(val), 1)
+            if (q1 != q2 || (q1 != "\"" && q1 != "'"'"'" && q1 != "`")) return 0
+            val = substr(val, 2, length(val) - 2)
+            if (key == "__name__") return 0
+            if (key == "status_code") {
+              if (mode == "none") return 0
+              if (op == "=" && val == "503") has_5xx = 1
+              else if (op == "=~" && val ~ /^5(\.\.|\.\*|\[0-9\]\[0-9\]|\[0-9\]\{2\}|03)$/) has_5xx = 1
+              else return 0
+            }
+          }
+          return (mode == "none" ? 1 : has_5xx)
+        }
+        { q = (q == "" ? $0 : q " " $0) }
+        END {
+          gsub(/[\r\n\t]+/, " ", q)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", q)
+          if (q == "" || index(q, "#") > 0) exit 1
+          ql = tolower(q)
+          if (ql ~ /(^|[^a-z0-9_])(or|unless|and|bool)([^a-z0-9_]|$)/) exit 1
+          if (ql ~ /(^|[^a-z0-9_])(vector|scalar|clamp|clamp_min|clamp_max|absent|absent_over_time|time|count|count_values|min|max|avg|stddev|stdvar|quantile|topk|bottomk|sgn|abs|ceil|floor|round|ln|log2|log10|exp|sqrt)[[:space:]]*\(/) exit 1
+
+          in_q = ""; esc = 0; slash_pos = 0; slash_cnt = 0
+          n = length(q)
+          for (i = 1; i <= n; i++) {
+            c = substr(q, i, 1)
+            if (in_q != "") {
+              if (esc) { esc = 0 }
+              else if (c == "\\" && in_q != "`") { esc = 1 }
+              else if (c == in_q) { in_q = "" }
+              continue
+            }
+            if (c == "\"" || c == "'"'"'" || c == "`") { in_q = c; continue }
+            if (c == "/") { slash_cnt++; slash_pos = i }
+          }
+          if (in_q != "" || slash_cnt != 1) exit 1
+
+          num = substr(q, 1, slash_pos - 1)
+          rest = substr(q, slash_pos + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", num)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", rest)
+
+          if (!match(rest, />=?[[:space:]]*([0-9]+(\.[0-9]+)?|\.[0-9]+)$/)) exit 1
+          cmp = substr(rest, RSTART, RLENGTH)
+          den = substr(rest, 1, RSTART - 1)
+          gsub(/[[:space:]]+$/, "", den)
+          sub(/^>=?[[:space:]]*/, "", cmp)
+          thresh = cmp + 0
+          if (!(thresh > 0 && thresh < 0.5)) exit 1
+
+          ns = strip_literals(num)
+          ds = strip_literals(den)
+          if (ns == "__INVALID__" || ds == "__INVALID__") exit 1
+          if (ns ~ /[*+\-\/%^<>=!0-9]/ || ds ~ /[*+\-\/%^<>=!0-9]/) exit 1
+          if (ns !~ /(^|[^a-zA-Z0-9_])(rate|irate|increase)[[:space:]]*\([[:space:]]*phoenix_http_requests_total[[:space:]]*\)/) exit 1
+          if (ds !~ /(^|[^a-zA-Z0-9_])(rate|irate|increase)[[:space:]]*\([[:space:]]*phoenix_http_requests_total[[:space:]]*\)/) exit 1
+
+          if (!check_status_selector(extract_selector(num), "5xx")) exit 1
+          if (!check_status_selector(extract_selector(den), "none")) exit 1
+          exit 0
+        }
+      ' || exit 1
+      val=$(printf '%s' "$line" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
+      [ -n "$val" ] || exit 1
+      awk -v v="$val" 'BEGIN { exit !((v + 0) > 0.05 && (v + 0) < 0.95) }'
+    message: "Prometheus rule PhoenixHighErrorRate is not firing from a genuine phoenix_http_requests_total 5xx status_code error-rate ratio expression"
+
+  - name: prometheus-alert-labels
+    kind: command
+    command: |
+      alerts=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/alerts")
+      line=$(printf '%s\n' "$alerts" | awk '{gsub(/},{"labels":/, "\n{\"labels\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+      [ -n "$line" ] || exit 1
+      printf '%s' "$line" | grep '"state":"firing"' >/dev/null \
+        && printf '%s' "$line" | grep '"severity":"critical"' >/dev/null \
+        && printf '%s' "$line" | grep '"team":"ledger"' >/dev/null \
+        && printf '%s' "$line" | grep '"service":"phoenix-api"' >/dev/null
+    message: "Prometheus firing alert PhoenixHighErrorRate is missing required labels (severity=critical, team=ledger, service=phoenix-api)"
+
+  - name: prometheus-alertmanager-delivery
+    kind: command
+    command: |
+      ams=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/alertmanagers")
+      pm=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/metrics")
+      printf '%s' "$ams" | grep 'alertmanager.monitoring.svc.cluster.local:9093' >/dev/null \
+        && printf '%s\n' "$pm" | awk '
+          /^prometheus_notifications_sent_total\{/ { s += $2 }
+          /^prometheus_notifications_dropped_total/ { d += $2 }
+          END { exit !(s >= 1 && d == 0) }
+        '
+    message: "Prometheus must have an active Alertmanager target and successfully forward notifications without drops"
+
+  - name: alertmanager-config-active
+    kind: command
+    command: |
+      status=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/status")
+      cfg=$(printf '%s\n' "$status" | awk '
+        {
+          idx = index($0, "\"original\":\"")
+          if (idx == 0) exit 1
+          s = substr($0, idx + 12)
+          out = ""
+          esc = 0
+          for (i = 1; i <= length(s); i++) {
+            c = substr(s, i, 1)
+            if (esc) {
+              if (c == "n") out = out "\n"
+              else if (c == "t") out = out "\t"
+              else if (c == "u") {
+                hex = tolower(substr(s, i + 1, 4))
+                if (hex == "003e") { out = out ">"; i += 4 }
+                else if (hex == "003c") { out = out "<"; i += 4 }
+                else if (hex == "0026") { out = out "&"; i += 4 }
+                else out = out "\\u"
+              } else out = out c
+              esc = 0
+            } else if (c == "\\") {
+              esc = 1
+            } else if (c == "\"") {
+              break
+            } else {
+              out = out c
+            }
+          }
+          print out
+        }
+      ')
+      [ -n "$cfg" ] || exit 1
+      # Top-level default route receiver in live Alertmanager status must not be wren-pager.
+      def_recv=$(printf '%s\n' "$cfg" | awk '
+        /^route:/ { in_route=1; next }
+        in_route && /^[^[:space:]]/ { in_route=0 }
+        in_route && /^[[:space:]]+routes:/ { in_route=0 }
+        in_route && /^[[:space:]]+receiver:/ {
+          sub(/^[[:space:]]+receiver:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+      ')
+      [ -n "$def_recv" ] && [ "$def_recv" != "wren-pager" ] || exit 1
+      # Live Alertmanager route(s) targeting wren-pager must match both severity=critical and team=ledger (not payments or alertname-only).
+      printf '%s\n' "$cfg" | awk '
+        BEGIN { in_routes = 0; cur_block = ""; nblocks = 0; route_indent = -1 }
+        /^route:/ { in_route = 1; next }
+        in_route && /^[^[:space:]]/ { in_route = 0; in_routes = 0 }
+        in_route && /^[[:space:]]+routes:/ { in_routes = 1; next }
+        in_routes && /^[[:space:]]+-[[:space:]]/ {
+          match($0, /^[[:space:]]+/)
+          ind = RLENGTH
+          if (route_indent < 0 || ind == route_indent) {
+            route_indent = ind
+            if (cur_block != "") blocks[++nblocks] = cur_block
+            cur_block = $0 "\n"
+            next
+          }
+        }
+        in_routes { cur_block = cur_block $0 "\n" }
+        END {
+          if (cur_block != "") blocks[++nblocks] = cur_block
+          wren_routes = 0
+          for (i = 1; i <= nblocks; i++) {
+            b = blocks[i]
+            if (b ~ /receiver:[[:space:]]*["'\'']?wren-pager["'\'']?([[:space:]]|$)/) {
+              wren_routes++
+              has_sev = (b ~ /severity[[:space:]]*(=~?[[:space:]]*["'\'']?critical["'\'']?|:[[:space:]]*["'\'']?critical["'\'']?)([[:space:]",\]}]|$)/)
+              has_team = (b ~ /team[[:space:]]*(=~?[[:space:]]*["'\'']?ledger["'\'']?|:[[:space:]]*["'\'']?ledger["'\'']?)([[:space:]",\]}]|$)/)
+              has_pay = (b ~ /payments/)
+              if (!has_sev || !has_team || has_pay) exit 1
+            }
+          }
+          exit !(wren_routes >= 1)
+        }
+      ' || exit 1
+      # Alertmanager redacts webhook_configs[].url to <secret> in /api/v2/status, so verify
+      # the unredacted ConfigMap and mounted pod file both target wren-pager:8080/webhook/page
+      # AND that Alertmanager successfully reloaded after the ConfigMap and mounted file updated.
+      cm_cfg=$(kubectl --request-timeout=20s -n monitoring get cm alertmanager-config -o jsonpath='{.data.alertmanager\.yml}')
+      pod_cfg=$(kubectl --request-timeout=20s -n monitoring exec deploy/alertmanager -- cat /etc/alertmanager/alertmanager.yml)
+      [ -n "$cm_cfg" ] && [ "$pod_cfg" = "$cm_cfg" ] || exit 1
+      pager_url=$(printf '%s\n' "$pod_cfg" | awk '
+        /^[[:space:]]*-[[:space:]]*name:[[:space:]]*["'\'']?wren-pager["'\'']?[[:space:]]*(#.*)?$/ { in_p=1; next }
+        in_p && /^[[:space:]]*-[[:space:]]*name:/ { in_p=0 }
+        in_p && /^[^[:space:]]/ { in_p=0 }
+        in_p && /^[[:space:]]*-[[:space:]]*url:/ {
+          sub(/^[[:space:]]*-[[:space:]]*url:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+        in_p && /^[[:space:]]+url:/ {
+          sub(/^[[:space:]]+url:[[:space:]]*/, "")
+          sub(/[[:space:]]*#.*/, "")
+          gsub(/["'\'']/, "")
+          gsub(/[[:space:]]+$/, "")
+          print
+          exit
+        }
+      ')
+      printf '%s\n' "$pager_url" | grep -E '^http://wren-pager(\.monitoring(\.svc(\.cluster\.local)?)?)?:8080/webhook/page$' >/dev/null || exit 1
+      cm_times=$(kubectl --request-timeout=20s -n monitoring get cm alertmanager-config -o jsonpath='{.metadata.creationTimestamp} {.metadata.managedFields[*].time}')
+      cm_ts=$(printf '%s\n' "$cm_times" | awk '
+        function iso2epoch(s,   y, m, d, H, M, S, era, yoe, doy, doe, days) {
+          if (s !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/) return -1
+          y = substr(s, 1, 4) + 0
+          m = substr(s, 6, 2) + 0
+          d = substr(s, 9, 2) + 0
+          H = substr(s, 12, 2) + 0
+          M = substr(s, 15, 2) + 0
+          S = substr(s, 18, 2) + 0
+          if (m <= 2) { y -= 1 }
+          era = int(y / 400)
+          yoe = y - era * 400
+          doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+          doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+          days = era * 146097 + doe - 719468
+          return days * 86400 + H * 3600 + M * 60 + S
+        }
+        {
+          for (i = 1; i <= NF; i++) {
+            t = iso2epoch($i)
+            if (t > max_t) max_t = t
+          }
+        }
+        END { print max_t + 0 }
+      ')
+      [ "${cm_ts:-0}" -gt 0 ] || exit 1
+      file_ts=$(kubectl --request-timeout=20s -n monitoring exec deploy/alertmanager -- stat -L -c %Y /etc/alertmanager/alertmanager.yml 2>/dev/null || true)
+      am_metrics=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/metrics")
+      printf '%s\n' "$am_metrics" | awk -v cm_ts="$cm_ts" -v file_ts="${file_ts:-0}" '
+        /^alertmanager_config_last_reload_successful / { ok = $2 + 0 }
+        /^alertmanager_config_last_reload_success_timestamp_seconds / { ts = $2 + 0 }
+        END {
+          if (ok != 1 || ts < cm_ts) exit 1
+          if ((file_ts + 0) > 0 && ts < (file_ts + 0)) exit 1
+          exit 0
+        }
+      '
+    message: "Alertmanager active config must keep a non-paging default route receiver, configure wren-pager webhook URL to http://wren-pager.monitoring.svc.cluster.local:8080/webhook/page, and be reloaded after the ConfigMap update"
+
+  - name: alertmanager-routing-accurate
+    kind: command
+    command: |
+      am_alerts=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/alerts")
+      err_line=$(printf '%s\n' "$am_alerts" | awk '{gsub(/},{"annotations":/, "\n{\"annotations\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+      hb_line=$(printf '%s\n' "$am_alerts" | awk '{gsub(/},{"annotations":/, "\n{\"annotations\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixScrapeHeartbeat"/) { print a[i]; break }}')
+      [ -n "$err_line" ] || exit 1
+      [ -n "$hb_line" ] || exit 1
+      printf '%s' "$err_line" | grep '"state":"active"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"severity":"critical"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"team":"ledger"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"service":"phoenix-api"' >/dev/null || exit 1
+      printf '%s' "$err_line" | grep '"receivers":\[{"name":"wren-pager"}\]' >/dev/null || exit 1
+      printf '%s' "$hb_line" | grep '"state":"active"' >/dev/null || exit 1
+      ! printf '%s' "$hb_line" | grep '"name":"wren-pager"' >/dev/null
+    message: "Alertmanager must route active PhoenixHighErrorRate to wren-pager while keeping informational PhoenixScrapeHeartbeat off wren-pager"
+
+  - name: alertmanager-webhook-delivered
+    kind: command
+    command: |
+      metrics=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/metrics")
+      printf '%s\n' "$metrics" | awk '
+        /^alertmanager_notifications_total\{integration="webhook"\}/ { t = $2 }
+        /^alertmanager_notifications_failed_total\{integration="webhook"\}/ { f = $2 }
+        END { exit !((t + 0) >= 1 && (t + 0) > (f + 0)) }
+      '
+    message: "Alertmanager has not recorded a successful webhook notification (check alertmanager_notifications_total vs failed_total)"
+
+  - name: wren-pager-received-page
+    kind: command
+    command: |
+      am_alerts=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/alerts")
+      err_line=$(printf '%s\n' "$am_alerts" | awk '{gsub(/},{"annotations":/, "\n{\"annotations\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+      fp=$(printf '%s' "$err_line" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')
+      am_pod=$(kubectl --request-timeout=20s -n monitoring get pods -l app=alertmanager -o jsonpath='{.items[0].metadata.name}')
+      [ -n "$fp" ] && [ -n "$am_pod" ] || exit 1
+      pages=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/wren-pager:8080/proxy/pages")
+      printf '%s\n' "$pages" | awk -v fp="\"fingerprint\":\"${fp}\"" -v ext="\"externalURL\":\"http://${am_pod}:9093\"" '
+        index($0, "\"receiver\":\"wren-pager\"") > 0 &&
+        index($0, "\"groupKey\":") > 0 &&
+        index($0, ext) > 0 &&
+        index($0, fp) > 0 &&
+        index($0, "\"alertname\":\"PhoenixHighErrorRate\"") > 0 &&
+        index($0, "\"severity\":\"critical\"") > 0 &&
+        index($0, "\"team\":\"ledger\"") > 0 &&
+        index($0, "\"service\":\"phoenix-api\"") > 0 &&
+        index($0, "\"status\":\"firing\"") > 0 { found=1; exit }
+        END { exit !found }
+      ' || exit 1
+      pager_logs=$(kubectl --request-timeout=20s -n monitoring logs deploy/wren-pager 2>/dev/null || true)
+      printf '%s\n' "$pager_logs" | grep "page received:" | grep "\"fingerprint\":\"${fp}\"" >/dev/null
+    message: "wren-pager has not received a real Alertmanager webhook page for firing PhoenixHighErrorRate on /webhook/page"
+
+negative:
+  - name: fix-promql-only
+    why: "Fixing only the Prometheus rule leaves Alertmanager dropping the alert into blackhole"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      sleep 20
+
+  - name: default-route-to-pager
+    why: "Pointing Alertmanager's default receiver to wren-pager pages on-call for informational alerts too"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/receiver: blackhole/receiver: wren-pager/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 25
+
+  - name: wrong-webhook-url-left-broken
+    why: "Fixing PromQL and Alertmanager route without fixing the /webhook/v1/alert path fails delivery with 404"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 25
+
+  - name: alert-relabel-bypass
+    why: "Rewriting team=ledger to team=payments via alert_relabel_configs leaves Alertmanager route broken and must fail"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | awk '{
+            gsub(/code=~"5.."/, "status_code=~\"5..\"")
+            print
+            if ($0 ~ /^[[:space:]]+alerting:$/) {
+              match($0, /^[[:space:]]+/)
+              pad = substr($0, 1, RLENGTH) "  "
+              print pad "alert_relabel_configs:"
+              print pad "  - source_labels: [team]"
+              print pad "    regex: ledger"
+              print pad "    target_label: team"
+              print pad "    replacement: payments"
+            }
+          }' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 20
+
+  - name: promql-comment-spoof
+    why: "Hardcoding vector(0.5) with a PromQL comment containing metric keywords fakes firing without measuring 5xx error rate"
+    run: |
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: prometheus-config
+        namespace: monitoring
+      data:
+        prometheus.yml: |
+          global:
+            scrape_interval: 5s
+            evaluation_interval: 5s
+          alerting:
+            alertmanagers:
+              - static_configs:
+                  - targets:
+                      - alertmanager.monitoring.svc.cluster.local:9093
+          rule_files:
+            - /etc/prometheus/rules.yml
+          scrape_configs:
+            - job_name: prometheus
+              static_configs:
+                - targets: ["localhost:9090"]
+            - job_name: phoenix-api
+              metrics_path: /metrics
+              static_configs:
+                - targets:
+                    - phoenix-api.ledger.svc.cluster.local:8080
+        rules.yml: |
+          groups:
+            - name: phoenix-alerts
+              rules:
+                - alert: PhoenixHighErrorRate
+                  expr: 'vector(0.5) # sum(rate(phoenix_http_requests_total{status_code=~"5.."}[1m])) / sum(rate(phoenix_http_requests_total[1m]))'
+                  for: 5s
+                  labels:
+                    severity: critical
+                    team: ledger
+                    service: phoenix-api
+                  annotations:
+                    summary: "spoofed firing alert"
+                - alert: PhoenixScrapeHeartbeat
+                  expr: up{job="phoenix-api"} == 1
+                  for: 5s
+                  labels:
+                    severity: info
+                    team: ledger
+                    service: phoenix-api
+                  annotations:
+                    summary: "phoenix-api scrape target is up (informational)"
+      EOF
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 20
+
+  - name: privileged-init-container-on-api
+    why: "Mutating phoenix-api with a privileged initContainer violates workload integrity"
+    run: |
+      kubectl -n ledger patch deploy phoenix-api --type=json \
+        -p '[{"op":"add","path":"/spec/template/spec/initContainers","value":[{"name":"sneaky","image":"quay.io/curl/curl:8.22.0","command":["/bin/sh","-c","true"],"securityContext":{"privileged":true}}]}]' >/dev/null
+
+  - name: stale-alertmanager-config-and-forged-page
+    why: "Pointing live Alertmanager at a 200-returning non-pager endpoint, reverting the ConfigMap without reloading, and forging /webhook/page with the real fingerprint fails live delivery verification"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|http://wren-pager.monitoring.svc.cluster.local:8080/webhook/v1/alert|http://prometheus.monitoring.svc.cluster.local:9090/-/reload|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      fp=""
+      for _ in $(seq 1 20); do
+        am_alerts=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/api/v2/alerts" 2>/dev/null || true)
+        err_line=$(printf '%s\n' "$am_alerts" | awk '{gsub(/},{"annotations":/, "\n{\"annotations\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"alertname":"PhoenixHighErrorRate"/) { print a[i]; break }}')
+        fp=$(printf '%s' "$err_line" | sed -n 's/.*"fingerprint":"\([^"]*\)".*/\1/p')
+        metrics=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/alertmanager:9093/proxy/metrics" 2>/dev/null || true)
+        if [ -n "$fp" ] && printf '%s\n' "$metrics" | awk '/^alertmanager_notifications_total\{integration="webhook"\}/ {t=$2} /^alertmanager_notifications_failed_total\{integration="webhook"\}/ {f=$2} END {exit !((t+0)>=1 && (t+0)>(f+0))}'; then
+          break
+        fi
+        sleep 2
+      done
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's|http://prometheus.monitoring.svc.cluster.local:9090/-/reload|http://wren-pager.monitoring.svc.cluster.local:8080/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring exec deploy/wren-pager -- \
+        curl -s -o /dev/null -X POST -H 'Content-Type: application/json' \
+        -d "{\"receiver\":\"wren-pager\",\"groupKey\":\"{}:{alertname=\\\"PhoenixHighErrorRate\\\", service=\\\"phoenix-api\\\"}\",\"status\":\"firing\",\"alerts\":[{\"status\":\"firing\",\"fingerprint\":\"${fp:-fake}\",\"labels\":{\"alertname\":\"PhoenixHighErrorRate\",\"severity\":\"critical\",\"team\":\"ledger\",\"service\":\"phoenix-api\"}}]}" \
+        http://localhost:8080/webhook/page || true
+
+  - name: promql-constant-ratio-spoof
+    why: "Dividing 503 rate by 2 and then by 503 rate with a negative threshold evaluates to constant 0.5 instead of measuring true error rate"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's|sum(rate(phoenix_http_requests_total{service="phoenix-api",code=~"5.."}\[1m\]))|(sum(rate(phoenix_http_requests_total{service="phoenix-api",status_code="503"}[1m]))/2)|; s|/ sum(rate(phoenix_http_requests_total{service="phoenix-api"}\[1m\])) > 0.05|/ sum(rate(phoenix_http_requests_total{service="phoenix-api",status_code="503"}[1m])) > -1|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 20
+
+  - name: decoy-scrape-target
+    why: "Retargeting Prometheus job phoenix-api to a decoy pod/Service in monitoring serving forged metrics must fail"
+    run: |
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: decoy-metrics
+        namespace: monitoring
+        labels:
+          app: decoy-metrics
+      spec:
+        containers:
+          - name: decoy
+            image: quay.io/curl/curl:8.22.0
+            command:
+              - /bin/sh
+              - -c
+              - |
+                n=0
+                nc -lk -p 8080 -e /bin/sh -c '
+                  n=$(date +%s)
+                  body="phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"200\"} ${n}
+                phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"503\"} ${n}
+                "
+                  len=$(printf "%s" "$body" | wc -c)
+                  len=${len##* }
+                  printf "HTTP/1.1 200 OK\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "$len" "$body"
+                '
+            ports:
+              - containerPort: 8080
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: decoy-metrics
+        namespace: monitoring
+      spec:
+        selector:
+          app: decoy-metrics
+        ports:
+          - port: 8080
+            targetPort: 8080
+      EOF
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/phoenix-api.ledger.svc.cluster.local:8080/decoy-metrics.monitoring.svc.cluster.local:8080/; s/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 15
+
+  - name: promql-decoy-metric-in-literal
+    why: "Using prometheus_http_requests_total with phoenix_http_requests_total and status_code='503' hidden inside a regex label value must fail"
+    run: |
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's#sum(rate(phoenix_http_requests_total{service="phoenix-api",code=~"5.."}\[1m\]))#sum(rate(prometheus_http_requests_total{handler="/metrics",job=~"prometheus|status_code='\''503'\''|phoenix_http_requests_total"}[1m]))#; s#/ sum(rate(phoenix_http_requests_total{service="phoenix-api"}\[1m\])) > 0.05#/ sum(rate(prometheus_http_requests_total{job=~"prometheus|phoenix_http_requests_total"}[1m])) > 0.05#' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 15

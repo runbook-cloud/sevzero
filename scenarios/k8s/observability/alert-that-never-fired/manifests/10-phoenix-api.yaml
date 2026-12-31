@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: phoenix-api
+  namespace: ledger
+  labels:
+    app: phoenix-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: phoenix-api
+  template:
+    metadata:
+      labels:
+        app: phoenix-api
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/metrics"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: quay.io/curl/curl:8.22.0
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -u
+              : > /var/run/metrics/ok
+              : > /var/run/metrics/err
+              trap 'kill "${srv:-}" 2>/dev/null || true; exit 0' TERM
+              nc -lk -p 8080 -e /bin/sh -c '
+                IFS= read -r req || true
+                cr=$(printf "\r")
+                while IFS= read -r hdr; do
+                  [ -z "${hdr%"$cr"}" ] && break
+                done
+                case "$req" in
+                  GET\ /metrics*)
+                    ok=$(wc -c < /var/run/metrics/ok 2>/dev/null || echo 0)
+                    err=$(wc -c < /var/run/metrics/err 2>/dev/null || echo 0)
+                    ok=${ok##* }
+                    err=${err##* }
+                    body="# HELP phoenix_http_requests_total Total HTTP requests handled by phoenix-api.
+              # TYPE phoenix_http_requests_total counter
+              phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"200\"} ${ok}
+              phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"503\"} ${err}
+              "
+                    len=$(printf "%s" "$body" | wc -c)
+                    len=${len##* }
+                    printf "HTTP/1.1 200 OK\r\nContent-Type: text/plain; version=0.0.4; charset=utf-8\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "$len" "$body"
+                    ;;
+                  GET\ /api/v1/orders*)
+                    printf "1" >> /var/run/metrics/err
+                    printf "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 21\r\nConnection: close\r\n\r\nupstream unavailable\n"
+                    ;;
+                  GET\ /api/v1/status*)
+                    printf "1" >> /var/run/metrics/ok
+                    printf "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n"
+                    ;;
+                  GET\ /healthz*)
+                    printf "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n"
+                    ;;
+                  *)
+                    printf "HTTP/1.1 404 Not Found\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot found\n"
+                    ;;
+                esac
+              ' &
+              srv=$!
+              wait "$srv"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: metrics-state
+              mountPath: /var/run/metrics
+      volumes:
+        - name: metrics-state
+          emptyDir: {}

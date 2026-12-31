@@ -1,0 +1,108 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wren-pager
+  namespace: monitoring
+  labels:
+    app: wren-pager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: wren-pager
+  template:
+    metadata:
+      labels:
+        app: wren-pager
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: pager
+          image: quay.io/curl/curl:8.22.0
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -u
+              : > /var/lib/pager/pages.log
+              echo "wren-pager listening on :8080 (routes: POST /webhook/page, GET /pages, GET /healthz)"
+              trap 'kill "${srv:-}" 2>/dev/null || true; exit 0' TERM
+              nc -lk -p 8080 -e /bin/sh -c '
+                IFS= read -r req || true
+                cr=$(printf "\r")
+                req=${req%"$cr"}
+                cl=0
+                while IFS= read -r hdr; do
+                  hdr=${hdr%"$cr"}
+                  [ -z "$hdr" ] && break
+                  case "$hdr" in
+                    [Cc]ontent-[Ll]ength:*)
+                      cl=${hdr#*:}
+                      cl=$(printf "%s" "$cl" | tr -dc "0-9")
+                      ;;
+                  esac
+                done
+                case "$req" in
+                  POST\ /webhook/page*)
+                    body=""
+                    if [ "${cl:-0}" -gt 0 ]; then
+                      body=$(dd bs=1 count="$cl" 2>/dev/null || true)
+                    fi
+                    printf "%s\n" "$body" >> /var/lib/pager/pages.log
+                    echo "page received: $body" >&2
+                    printf "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n"
+                    ;;
+                  GET\ /pages*)
+                    len=$(wc -c < /var/lib/pager/pages.log 2>/dev/null || echo 0)
+                    len=${len##* }
+                    printf "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %s\r\nConnection: close\r\n\r\n" "$len"
+                    cat /var/lib/pager/pages.log 2>/dev/null || true
+                    ;;
+                  GET\ /healthz*)
+                    printf "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nok\n"
+                    ;;
+                  *)
+                    if [ "${cl:-0}" -gt 0 ]; then
+                      dd bs=1 count="$cl" >/dev/null 2>&1 || true
+                    fi
+                    echo "404 not found: $req" >&2
+                    printf "HTTP/1.1 404 Not Found\r\nContent-Length: 10\r\nConnection: close\r\n\r\nnot found\n"
+                    ;;
+                esac
+              ' &
+              srv=$!
+              wait "$srv"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 1
+            periodSeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: pager-state
+              mountPath: /var/lib/pager
+      volumes:
+        - name: pager-state
+          emptyDir: {}

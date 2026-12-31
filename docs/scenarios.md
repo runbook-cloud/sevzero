@@ -1,9 +1,9 @@
 # Scenario catalog
 
 <!-- gen:scenario-counts -->
-178 scenarios across 31 topics:
+179 scenarios across 31 topics:
 
-- **76 `fix`** — diagnose and repair a broken environment.
+- **77 `fix`** — diagnose and repair a broken environment.
 - **90 `task`** — build or configure a target state from a healthy baseline.
 - **5 `ctf`** — recover a flag and submit it with `sev check --flag` without breaking the environment.
 - **7 `guided`** — step-by-step beginner walkthroughs with live progress checkpoints.
@@ -26,7 +26,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 - **`helm`**: required on `PATH` for `k8s/workloads/install-with-helm` (trainee shell and `solution.sh`; `setup.sh` and `check.sh` use `kubectl` only).
 
 <!-- gen:scenario-table -->
-## All 178 scenarios
+## All 179 scenarios
 
 `sev list` prints scenarios in this order (filter by exam with `sev list --exam <exam>`). Non-native fidelity labels link to [docs/fidelity.md](fidelity.md).
 
@@ -99,6 +99,7 @@ Most Kubernetes scenarios need only `kind`, `kubectl`, and `bash` 3.2+ (`jq` is 
 | `k8s/networking/spire-mutual-auth` | task | intermediate | 15m | kind | Require SPIRE mutual authentication between pods | |
 | `k8s/networking/stay-on-the-node` | task | intermediate | 10m | kind | Calls that stay on the node | |
 | `k8s/networking/wireguard-between-nodes` | task | intermediate | 15m | kind | Encrypt pod and node traffic with WireGuard | [approximated](fidelity.md) |
+| `k8s/observability/alert-that-never-fired` | fix | advanced | 30m | kind | The alert that never fired | |
 | `k8s/observability/export-hubble-flows` | task | intermediate | 15m | kind | Export dropped flows from Hubble | |
 | `k8s/observability/http-flows` | task | intermediate | 15m | kind | See the HTTP inside the flows | |
 | `k8s/observability/hubble-metrics` | task | intermediate | 15m | kind | Expose Hubble metrics for Prometheus | |
