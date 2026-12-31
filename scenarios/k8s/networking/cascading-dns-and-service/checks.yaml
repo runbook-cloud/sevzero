@@ -98,43 +98,16 @@ checks:
     kind: command
     command: |
       f="$SEV_SCENARIO_DIR/manifests/20-phoenix-web.yaml"
-      pol=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsPolicy}')
-      ns=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.dnsConfig}')
-      ha=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostAliases}')
-      want_names=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].name}')
-      got_names=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].name}')
-      want_imgs=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].image}')
-      got_imgs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].image}')
-      want_cmd=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].command}')
-      got_cmd=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].command}')
-      want_args=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].args}')
-      got_args=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].args}')
-      want_lbl=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.metadata.labels}')
-      got_lbl=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.metadata.labels}')
-      want_pod_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.securityContext}')
-      got_pod_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.securityContext}')
-      want_ctr_sc=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
-      got_ctr_sc=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[*].securityContext}')
-      want_res=$(kubectl create --dry-run=client -f "$f" -o jsonpath='{.spec.template.spec.containers[0].resources}')
-      got_res=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].resources}')
-      init_ctrs=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.initContainers}')
-      vols=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.volumes}')
-      extras=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.containers[0].env}{.spec.template.spec.containers[0].lifecycle}{.spec.template.spec.serviceAccountName}')
-      host_flags=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.template.spec.hostNetwork}|{.spec.template.spec.hostPID}|{.spec.template.spec.hostIPC}|{.spec.template.spec.shareProcessNamespace}')
-      [ "$pol" = "ClusterFirst" ] && [ -z "$ns" ] && [ -z "$ha" ] \
-        && [ -n "$want_names" ] && [ "$got_names" = "$want_names" ] \
-        && [ -n "$want_imgs" ] && [ "$got_imgs" = "$want_imgs" ] \
-        && [ -n "$want_cmd" ] && [ "$got_cmd" = "$want_cmd" ] \
-        && [ "$got_args" = "$want_args" ] \
-        && [ "$got_lbl" = "$want_lbl" ] \
-        && [ -n "$want_pod_sc" ] && [ "$got_pod_sc" = "$want_pod_sc" ] \
-        && [ -n "$want_ctr_sc" ] && [ "$got_ctr_sc" = "$want_ctr_sc" ] \
-        && [ -n "$want_res" ] && [ "$got_res" = "$want_res" ] \
-        && [ -z "$init_ctrs" ] \
-        && [ -z "$vols" ] \
-        && [ -z "$extras" ] \
-        && { [ "$host_flags" = "|||" ] || [ "$host_flags" = "false|false|false|false" ] || [ "$host_flags" = "false|false|false|" ]; }
-    message: "Deployment phoenix-web must use dnsPolicy: ClusterFirst with no custom nameservers, hostAliases, initContainers, volumes, or host namespaces, and keep its original containers, command, labels, and securityContext"
+      want=$(awk '
+        /^  name: phoenix-web$/ { print "  name: phoenix-web-expected"; next }
+        /^      dnsPolicy: None$/ { print "      dnsPolicy: ClusterFirst"; next }
+        /^      dnsConfig:/ { skip=1; next }
+        skip && /^      [^ ]/ { skip=0 }
+        !skip { print }
+      ' "$f" | kubectl --request-timeout=20s create --dry-run=server -f - -o jsonpath='{.spec.selector}|{.spec.template.metadata.labels}|{.spec.template.spec}')
+      got=$(kubectl --request-timeout=20s -n ledger get deploy phoenix-web -o jsonpath='{.spec.selector}|{.spec.template.metadata.labels}|{.spec.template.spec}')
+      [ -n "$want" ] && [ "$got" = "$want" ]
+    message: "Deployment phoenix-web must keep its entire manifest pod spec, selector, and pod labels intact, changing only dnsPolicy to ClusterFirst and removing dnsConfig"
 
   # --- Live probe from phoenix-web ---
   - name: web-reaches-api
@@ -242,3 +215,10 @@ negative:
                     drop: ["ALL"]
       YAML
       kubectl -n ledger wait --for=condition=Ready pod -l app=phoenix-web --timeout=60s
+
+  - name: web-pod-spec-drift
+    why: "Adding priorityClassName, wildcard tolerations, or automountServiceAccountToken on phoenix-web must fail whole pod-spec integrity checks"
+    run: |
+      kubectl -n ledger patch svc phoenix-api --type=merge -p '{"spec":{"selector":{"app":"phoenix-api"}}}'
+      kubectl -n ledger patch deploy phoenix-web --type=json -p '[{"op":"replace","path":"/spec/template/spec/dnsPolicy","value":"ClusterFirst"},{"op":"remove","path":"/spec/template/spec/dnsConfig"},{"op":"add","path":"/spec/template/spec/priorityClassName","value":"system-cluster-critical"},{"op":"add","path":"/spec/template/spec/tolerations","value":[{"operator":"Exists"}]},{"op":"add","path":"/spec/template/spec/automountServiceAccountToken","value":true}]'
+      kubectl -n ledger rollout status deploy/phoenix-web --timeout=120s
