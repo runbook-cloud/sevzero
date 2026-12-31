@@ -333,20 +333,74 @@ checks:
       check_pods ledger phoenix-api \
         && check_pods monitoring wren-pager \
         && check_pods monitoring prometheus \
-        && check_pods monitoring alertmanager
-    message: "Each Service must be backed exclusively by 1 Running pod owned by its original Deployment (no stray decoy pods)"
+        && check_pods monitoring alertmanager \
+        && mon_pods=$(kubectl --request-timeout=20s -n monitoring get pods \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == "" {c++} END {print c+0}') \
+        && led_pods=$(kubectl --request-timeout=20s -n ledger get pods \
+          -o jsonpath='{range .items[*]}{.metadata.name}|{.metadata.deletionTimestamp}{"\n"}{end}' \
+          | awk -F'|' '$1 != "" && $2 == "" {c++} END {print c+0}') \
+        && mon_svcs=$(kubectl --request-timeout=20s -n monitoring get svc \
+          -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ') \
+        && led_svcs=$(kubectl --request-timeout=20s -n ledger get svc \
+          -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ') \
+        && [ "$mon_pods" -eq 3 ] && [ "$led_pods" -eq 2 ] \
+        && [ "$mon_svcs" = "alertmanager prometheus wren-pager " ] \
+        && [ "$led_svcs" = "phoenix-api " ]
+    message: "Namespaces ledger and monitoring must contain only the original Deployments and Services (no stray decoy pods or Services)"
 
   # --- Live end-to-end observability checks ---
   - name: prometheus-scraping-phoenix-api
     kind: command
     command: |
+      api_ip=$(kubectl --request-timeout=20s -n ledger get pods -l app=phoenix-api -o jsonpath='{.items[0].status.podIP}')
+      [ -n "$api_ip" ] || exit 1
       targets=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/targets")
       metrics=$(kubectl --request-timeout=20s get --raw "/api/v1/namespaces/monitoring/services/prometheus:9090/proxy/api/v1/query?query=phoenix_http_requests_total")
-      tline=$(printf '%s\n' "$targets" | awk '{gsub(/},{"discoveredLabels":/, "\n{\"discoveredLabels\":"); n=split($0, a, "\n"); for (i=1; i<=n; i++) if (a[i] ~ /"job":"phoenix-api"/) { print a[i]; break }}')
-      [ -n "$tline" ] \
-        && printf '%s' "$tline" | grep '"health":"up"' >/dev/null \
-        && printf '%s' "$metrics" | grep '"status_code":"503"' >/dev/null
-    message: "Prometheus is not actively scraping live phoenix_http_requests_total metrics from phoenix-api"
+      printf '%s\n' "$targets" | awk -v api_ip="$api_ip" '
+        {
+          sub(/.*"activeTargets":\[/, "")
+          sub(/\],"droppedTargets":.*/, "")
+          if ($0 == "") exit 1
+          gsub(/},{"discoveredLabels":/, "\n{\"discoveredLabels\":")
+          n = split($0, a, "\n")
+          api_cnt = 0
+          bad = 0
+          for (i = 1; i <= n; i++) {
+            t = a[i]
+            if (t ~ /"job":"phoenix-api"/) {
+              api_cnt++
+              ok_url = (t ~ /"scrapeUrl":"http:\/\/phoenix-api\.ledger\.svc(\.cluster\.local)?:8080\/metrics"/ || index(t, "\"scrapeUrl\":\"http://" api_ip ":8080/metrics\"") > 0)
+              ok_addr = (t ~ /"__address__":"phoenix-api\.ledger\.svc(\.cluster\.local)?:8080"/ || index(t, "\"__address__\":\"" api_ip ":8080\"") > 0)
+              if (t !~ /"health":"up"/ || !ok_url || !ok_addr) bad = 1
+            } else if (t ~ /"job":"prometheus"/) {
+              if (t !~ /"scrapeUrl":"http:\/\/(localhost|127\.0\.0\.1):9090\/metrics"/) bad = 1
+            } else {
+              bad = 1
+            }
+          }
+          exit !(api_cnt == 1 && bad == 0)
+        }
+      ' || exit 1
+      printf '%s\n' "$metrics" | awk -v api_ip="$api_ip" '
+        {
+          sub(/.*"result":\[/, "")
+          sub(/\]\}\}$/, "")
+          if ($0 == "") exit 1
+          gsub(/},{"metric":/, "\n{\"metric\":")
+          n = split($0, a, "\n")
+          has_503 = 0
+          bad = 0
+          for (i = 1; i <= n; i++) {
+            m = a[i]
+            ok_inst = (m ~ /"instance":"phoenix-api\.ledger\.svc(\.cluster\.local)?:8080"/ || index(m, "\"instance\":\"" api_ip ":8080\"") > 0)
+            if (m !~ /"job":"phoenix-api"/ || !ok_inst) bad = 1
+            if (m ~ /"status_code":"503"/) has_503 = 1
+          }
+          exit !(has_503 == 1 && bad == 0)
+        }
+      '
+    message: "Prometheus must actively scrape live phoenix_http_requests_total metrics from the real phoenix-api.ledger.svc target with no extra decoy scrape jobs"
 
   - name: prometheus-rule-genuine-and-firing
     kind: command
@@ -816,3 +870,58 @@ negative:
       kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
       kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
       sleep 20
+
+  - name: decoy-scrape-target
+    why: "Retargeting Prometheus job phoenix-api to a decoy pod/Service in monitoring serving forged metrics must fail"
+    run: |
+      kubectl apply -f - >/dev/null <<'EOF'
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: decoy-metrics
+        namespace: monitoring
+        labels:
+          app: decoy-metrics
+      spec:
+        containers:
+          - name: decoy
+            image: quay.io/curl/curl:8.22.0
+            command:
+              - /bin/sh
+              - -c
+              - |
+                n=0
+                nc -lk -p 8080 -e /bin/sh -c '
+                  n=$(date +%s)
+                  body="phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"200\"} ${n}
+                phoenix_http_requests_total{service=\"phoenix-api\",status_code=\"503\"} ${n}
+                "
+                  len=$(printf "%s" "$body" | wc -c)
+                  len=${len##* }
+                  printf "HTTP/1.1 200 OK\r\nContent-Length: %s\r\nConnection: close\r\n\r\n%s" "$len" "$body"
+                '
+            ports:
+              - containerPort: 8080
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: decoy-metrics
+        namespace: monitoring
+      spec:
+        selector:
+          app: decoy-metrics
+        ports:
+          - port: 8080
+            targetPort: 8080
+      EOF
+      kubectl -n monitoring get cm prometheus-config -o yaml \
+        | sed 's/phoenix-api.ledger.svc.cluster.local:8080/decoy-metrics.monitoring.svc.cluster.local:8080/; s/code=~"5.."/status_code=~"5.."/' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring get cm alertmanager-config -o yaml \
+        | sed 's/team="payments"/team="ledger"/; s|/webhook/v1/alert|/webhook/page|' \
+        | kubectl apply -f - >/dev/null
+      kubectl -n monitoring rollout restart deploy/prometheus deploy/alertmanager >/dev/null
+      kubectl -n monitoring rollout status deploy/prometheus --timeout=60s >/dev/null
+      kubectl -n monitoring rollout status deploy/alertmanager --timeout=60s >/dev/null
+      sleep 15
