@@ -1,0 +1,21 @@
+spec_version: 1
+model_answer: |
+  Bad release 1.5.0 (error_rate 0.64, status error) passed automated canary
+  analysis and promoted to 100% of phoenix-api replicas due to two defects:
+  Rollout/phoenix-api passed service-name=phoenix-api-stable instead of
+  phoenix-api-canary to its analysis step (measuring the old 1.4.2 pods),
+  and AnalysisTemplate/phoenix-canary-check checked result <= 5 against a
+  0..1 error_rate ratio (treating 5% as 500%). Logs on phoenix-web showed
+  1.5.0 error payloads, the previous ReplicaSet preserved the healthy 1.4.2
+  template, and the Successful AnalysisRun showed measurements taken from
+  phoenix-api-stable. Readiness probes were ruled out as a safeguard because
+  /healthz returned HTTP 200 on 1.5.0. Fix: roll phoenix-api back to 1.4.2,
+  point the analysis step at phoenix-api-canary, and tighten successCondition
+  to result <= 0.05. Prevention: test canary templates with failing fixtures
+  in CI and enforce schema/unit conventions for metric thresholds.
+checklist:
+  root_cause: "Two progressive-delivery bugs let 1.5.0 promote: Rollout/phoenix-api passed service-name=phoenix-api-stable instead of phoenix-api-canary, and AnalysisTemplate/phoenix-canary-check used result <= 5 on a 0..1 error_rate ratio."
+  evidence: "phoenix-web logs showed 1.5.0 error payloads, the older ReplicaSet preserved the healthy 1.4.2 spec, and the Successful AnalysisRun recorded queries against phoenix-api-stable with value 0."
+  ruled_out: "Ruled out pod crashes, readinessProbe failures, and Service selector breakage because /healthz returned HTTP 200 on 1.5.0 and all 4 replicas were Ready and receiving traffic."
+  mitigation: "Rolled Rollout/phoenix-api back to release 1.4.2, updated the analysis step arg to phoenix-api-canary, and tightened AnalysisTemplate/phoenix-canary-check successCondition to result <= 0.05."
+  prevention: "Validate AnalysisTemplates with synthetic failing canary fixtures in CI, enforce consistent 0..1 ratio units in metric specs, and verify canaryService wiring in admission or policy checks."
